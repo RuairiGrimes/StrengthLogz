@@ -91,22 +91,22 @@ val GoldGradient = Brush.horizontalGradient(
 
 val PrCardGradient = Brush.verticalGradient(
     listOf(
-        GlassTokens.GlassSurfaceElevated.copy(alpha = 0.80f),
-        GlassTokens.CanvasDeep.copy(alpha = 0.72f)
+        GlassTokens.GlassSurfaceElevated.copy(alpha = 0.44f),
+        GlassTokens.CanvasDeep.copy(alpha = 0.28f)
     )
 )
 
 val HeroHeaderGradient = Brush.verticalGradient(
     listOf(
-        GlassTokens.GlassSurfaceElevated.copy(alpha = 0.72f),
-        GlassTokens.CanvasDeep.copy(alpha = 0.62f)
+        GlassTokens.GlassSurfaceElevated.copy(alpha = 0.40f),
+        GlassTokens.CanvasDeep.copy(alpha = 0.24f)
     )
 )
 
 val CardSurfaceGradient = Brush.verticalGradient(
     listOf(
-        GlassTokens.GlassSurfaceFill.copy(alpha = 0.68f),
-        GlassTokens.CanvasDeep.copy(alpha = 0.56f)
+        GlassTokens.GlassSurfaceFill.copy(alpha = 0.38f),
+        GlassTokens.CanvasDeep.copy(alpha = 0.22f)
     )
 )
 

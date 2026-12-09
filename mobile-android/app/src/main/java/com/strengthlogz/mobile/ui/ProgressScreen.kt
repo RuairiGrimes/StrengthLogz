@@ -436,8 +436,8 @@ private fun ProgressDirectoryView(
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.56f),
-                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
+                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.30f),
+                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.24f)),
                 modifier = Modifier
                     .weight(1f)
                     .height(38.dp)
@@ -458,8 +458,8 @@ private fun ProgressDirectoryView(
 
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.56f),
-                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
+                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.30f),
+                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.24f)),
                 modifier = Modifier
                     .weight(1f)
                     .height(38.dp)
@@ -497,8 +497,8 @@ private fun ProgressDirectoryView(
                 val isSelected = selectedCategory == cat
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
-                    border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f)),
+                    color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.30f),
+                    border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f)),
                     modifier = Modifier.clickable { selectedCategory = cat }
                 ) {
                     Text(

@@ -189,8 +189,8 @@ fun ExercisesScreen(
                     val count = categoryCounts[cat] ?: 0
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
-                        border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f)),
+                        color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.30f),
+                        border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f)),
                         modifier = Modifier.clickable { selectedCategoryFilter = cat }
                     ) {
                         Text(

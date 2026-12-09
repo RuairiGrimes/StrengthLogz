@@ -203,6 +203,7 @@ fun TrainingModePickerDialog(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             elevated = true,
+            modal = true,
             contentPadding = 20.dp
         ) {
             Column(

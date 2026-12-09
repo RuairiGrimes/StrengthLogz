@@ -122,23 +122,23 @@ fun AnimatedMeshBackground(modifier: Modifier = Modifier) {
         val orbs = listOf(
             Triple(
                 Offset(w * (0.18f + 0.14f * cos(phase)), h * (0.12f + 0.08f * sin(phase))),
-                w * 0.90f * breathe,
-                GlassTokens.MeshOrb1.copy(alpha = 0.21f)
+                w * 0.92f * breathe,
+                GlassTokens.MeshOrb1.copy(alpha = 0.28f)
             ),
             Triple(
                 Offset(w * (0.86f + 0.12f * sin(phase * 0.85f)), h * (0.35f + 0.10f * cos(phase * 0.9f))),
-                w * 0.78f,
-                GlassTokens.MeshOrb2.copy(alpha = 0.14f)
+                w * 0.82f,
+                GlassTokens.MeshOrb2.copy(alpha = 0.20f)
             ),
             Triple(
-                Offset(w * (0.22f + 0.16f * sin(phase * 0.7f + 1.4f)), h * (0.82f + 0.09f * cos(phase * 0.7f))),
-                w * 0.86f * breathe,
-                GlassTokens.MeshOrb3.copy(alpha = 0.18f)
+                Offset(w * (0.22f + 0.16f * sin(phase * 0.7f + 1.4f)), h * (0.80f + 0.09f * cos(phase * 0.7f))),
+                w * 0.88f * breathe,
+                GlassTokens.MeshOrb3.copy(alpha = 0.24f)
             ),
             Triple(
-                Offset(w * (0.80f + 0.10f * cos(phase + 2.1f)), h * (0.08f + 0.06f * sin(phase + 1.2f))),
-                w * 0.56f,
-                GlassTokens.MeshOrb4.copy(alpha = 0.11f)
+                Offset(w * (0.78f + 0.10f * cos(phase + 2.1f)), h * (0.10f + 0.06f * sin(phase + 1.2f))),
+                w * 0.60f,
+                GlassTokens.MeshOrb4.copy(alpha = 0.16f)
             )
         )
 
@@ -164,6 +164,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     elevated: Boolean = false,
+    modal: Boolean = false,
     highlightBorder: Boolean = false,
     accentBorderColor: Color? = null,
     onClick: (() -> Unit)? = null,
@@ -181,29 +182,39 @@ fun GlassCard(
         label = "glass_press_scale"
     )
 
-    val baseColor = if (elevated) GlassTokens.GlassSurfaceElevated else GlassTokens.GlassSurfaceFill
+    val baseColor = if (elevated || modal) GlassTokens.GlassSurfaceElevated else GlassTokens.GlassSurfaceFill
+    val topAlpha = when {
+        modal -> 0.88f
+        elevated -> 0.44f
+        else -> 0.36f
+    }
+    val bottomAlpha = when {
+        modal -> 0.80f
+        elevated -> 0.28f
+        else -> 0.20f
+    }
     val fillBrush = Brush.verticalGradient(
         colors = listOf(
-            baseColor.copy(alpha = if (elevated) 0.78f else 0.64f),
-            GlassTokens.CanvasDeep.copy(alpha = if (elevated) 0.72f else 0.56f)
+            baseColor.copy(alpha = topAlpha),
+            GlassTokens.CanvasDeep.copy(alpha = bottomAlpha)
         )
     )
     val borderBrush = Brush.linearGradient(
         colors = when {
             accentBorderColor != null -> listOf(
-                accentBorderColor.copy(alpha = 0.75f),
-                accentBorderColor.copy(alpha = 0.30f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.10f)
+                accentBorderColor.copy(alpha = 0.78f),
+                accentBorderColor.copy(alpha = 0.34f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f)
             )
             highlightBorder -> listOf(
-                GlassTokens.PrimaryAccent.copy(alpha = 0.75f),
-                GlassTokens.SecondaryAccent.copy(alpha = 0.35f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.10f)
+                GlassTokens.PrimaryAccent.copy(alpha = 0.78f),
+                GlassTokens.SecondaryAccent.copy(alpha = 0.38f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f)
             )
             else -> listOf(
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.08f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.03f)
+                GlassTokens.GlassHighlightBorder.copy(alpha = if (elevated) 0.32f else 0.26f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = if (elevated) 0.13f else 0.10f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.04f)
             )
         }
     )
@@ -242,6 +253,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     elevated: Boolean = false,
+    modal: Boolean = false,
     highlightBorder: Boolean = false,
     accentBorderColor: Color? = null,
     onClick: (() -> Unit)? = null,
@@ -252,6 +264,7 @@ fun GlassCard(
         modifier = modifier,
         shape = shape,
         elevated = elevated,
+        modal = modal,
         highlightBorder = highlightBorder,
         accentBorderColor = accentBorderColor,
         onClick = onClick,
@@ -325,8 +338,8 @@ fun GlassSecondaryButton(
     accentColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
 ) {
-    val borderColor = accentColor?.copy(alpha = 0.45f) ?: GlassTokens.GlassHighlightBorder.copy(alpha = 0.20f)
-    val fillColor = accentColor?.copy(alpha = 0.14f) ?: GlassTokens.GlassSurfaceFill.copy(alpha = 0.45f)
+    val borderColor = accentColor?.copy(alpha = 0.48f) ?: GlassTokens.GlassHighlightBorder.copy(alpha = 0.26f)
+    val fillColor = accentColor?.copy(alpha = 0.14f) ?: GlassTokens.GlassSurfaceElevated.copy(alpha = 0.28f)
     val inkColor = accentColor ?: GlassTokens.PrimaryInk
 
     OutlinedButton(
@@ -388,8 +401,8 @@ fun GlassUtilityPill(
     } else {
         Brush.verticalGradient(
             listOf(
-                GlassTokens.GlassSurfaceElevated.copy(alpha = 0.58f),
-                GlassTokens.GlassSurfaceFill.copy(alpha = 0.48f)
+                GlassTokens.GlassSurfaceElevated.copy(alpha = 0.36f),
+                GlassTokens.GlassSurfaceFill.copy(alpha = 0.22f)
             )
         )
     }
@@ -403,8 +416,8 @@ fun GlassUtilityPill(
     } else {
         Brush.linearGradient(
             listOf(
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.06f)
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.28f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.08f)
             )
         )
     }
@@ -459,8 +472,8 @@ fun GlassIconPill(
     } else {
         Brush.verticalGradient(
             listOf(
-                GlassTokens.GlassSurfaceElevated.copy(alpha = 0.58f),
-                GlassTokens.GlassSurfaceFill.copy(alpha = 0.48f)
+                GlassTokens.GlassSurfaceElevated.copy(alpha = 0.36f),
+                GlassTokens.GlassSurfaceFill.copy(alpha = 0.22f)
             )
         )
     }
@@ -469,8 +482,8 @@ fun GlassIconPill(
     } else {
         Brush.linearGradient(
             listOf(
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.06f)
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.28f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.08f)
             )
         )
     }
@@ -553,8 +566,8 @@ fun GlassSegmentedSwitch(
         modifier = modifier
             .fillMaxWidth()
             .clip(outerShape)
-            .background(GlassTokens.GlassSurfaceFill.copy(alpha = 0.62f), outerShape)
-            .border(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f), outerShape)
+            .background(GlassTokens.GlassSurfaceFill.copy(alpha = 0.36f), outerShape)
+            .border(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.20f), outerShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -618,15 +631,15 @@ fun GlassFloatingBottomBar(
     val dockShape = RoundedCornerShape(30.dp)
     val dockFill = Brush.verticalGradient(
         colors = listOf(
-            GlassTokens.GlassDockTop.copy(alpha = 0.90f),
-            GlassTokens.GlassDockBottom.copy(alpha = 0.94f)
+            GlassTokens.GlassDockTop.copy(alpha = 0.70f),
+            GlassTokens.GlassDockBottom.copy(alpha = 0.76f)
         )
     )
     val dockBorder = Brush.linearGradient(
         colors = listOf(
-            GlassTokens.GlassHighlightBorder.copy(alpha = 0.24f),
-            GlassTokens.PrimaryAccent.copy(alpha = 0.26f),
-            GlassTokens.GlassHighlightBorder.copy(alpha = 0.08f)
+            GlassTokens.GlassHighlightBorder.copy(alpha = 0.32f),
+            GlassTokens.PrimaryAccent.copy(alpha = 0.30f),
+            GlassTokens.GlassHighlightBorder.copy(alpha = 0.10f)
         )
     )
 
@@ -757,9 +770,9 @@ fun glassTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = GlassTokens.PrimaryInk,
     unfocusedTextColor = GlassTokens.PrimaryInk,
     focusedBorderColor = GlassTokens.PrimaryAccent,
-    unfocusedBorderColor = GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f),
-    focusedContainerColor = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.65f),
-    unfocusedContainerColor = GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
+    unfocusedBorderColor = GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f),
+    focusedContainerColor = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.42f),
+    unfocusedContainerColor = GlassTokens.GlassSurfaceFill.copy(alpha = 0.30f),
     focusedLabelColor = GlassTokens.PrimaryAccent,
     unfocusedLabelColor = GlassTokens.SecondaryInk,
     focusedPlaceholderColor = GlassTokens.MutedInk,

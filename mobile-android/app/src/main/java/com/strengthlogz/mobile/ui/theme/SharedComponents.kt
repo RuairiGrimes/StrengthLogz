@@ -217,22 +217,22 @@ fun StrengthCard(
     val baseColor = if (elevated) GlassTokens.GlassSurfaceElevated else GlassTokens.GlassSurfaceFill
     val fillBrush = gradientBrush ?: Brush.verticalGradient(
         colors = listOf(
-            baseColor.copy(alpha = if (elevated) 0.78f else 0.64f),
-            GlassTokens.CanvasDeep.copy(alpha = if (elevated) 0.72f else 0.56f)
+            baseColor.copy(alpha = if (elevated) 0.42f else 0.34f),
+            GlassTokens.CanvasDeep.copy(alpha = if (elevated) 0.26f else 0.18f)
         )
     )
     val defaultBorderBrush = Brush.linearGradient(
         colors = if (highlightBorder) {
             listOf(
-                GlassTokens.PrimaryAccent.copy(alpha = 0.75f),
-                GlassTokens.SecondaryAccent.copy(alpha = 0.35f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.10f)
+                GlassTokens.PrimaryAccent.copy(alpha = 0.78f),
+                GlassTokens.SecondaryAccent.copy(alpha = 0.38f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f)
             )
         } else {
             listOf(
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.22f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.08f),
-                GlassTokens.GlassHighlightBorder.copy(alpha = 0.03f)
+                GlassTokens.GlassHighlightBorder.copy(alpha = if (elevated) 0.32f else 0.26f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = if (elevated) 0.13f else 0.10f),
+                GlassTokens.GlassHighlightBorder.copy(alpha = 0.04f)
             )
         }
     )

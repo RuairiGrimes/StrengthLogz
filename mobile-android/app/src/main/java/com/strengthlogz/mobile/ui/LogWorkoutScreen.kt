@@ -507,9 +507,9 @@ fun LogWorkoutScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = BgDark,
-                        border = BorderStroke(0.8.dp, BorderDark),
+                        shape = RoundedCornerShape(999.dp),
+                        color = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.30f),
+                        border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.20f)),
                         modifier = Modifier
                             .clickable { showDateDialog = true }
                             .height(36.dp)
@@ -549,9 +549,9 @@ fun LogWorkoutScreen(
 
                 // Workout Title Input
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = BgDark,
-                    border = BorderStroke(0.8.dp, BorderDark),
+                    shape = RoundedCornerShape(14.dp),
+                    color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.28f),
+                    border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(42.dp)
@@ -592,9 +592,12 @@ fun LogWorkoutScreen(
                     items(splitPresets) { split ->
                         val isSelected = workoutTitle.contains(split, ignoreCase = true)
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) AccentOrange.copy(alpha = 0.2f) else BgDark,
-                            border = BorderStroke(0.8.dp, if (isSelected) AccentOrange else BorderDark),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isSelected) AccentOrange.copy(alpha = 0.22f) else GlassTokens.GlassSurfaceFill.copy(alpha = 0.28f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) AccentOrange.copy(alpha = 0.72f) else GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f)
+                            ),
                             modifier = Modifier.clickable {
                                 workoutTitle = if (workoutTitle.isBlank()) split else "$split Session"
                             }
@@ -613,9 +616,9 @@ fun LogWorkoutScreen(
                 // Collapsible Session Notes
                 if (showNotesInput || workoutNotes.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = BgDark,
-                        border = BorderStroke(0.8.dp, BorderDark),
+                        shape = RoundedCornerShape(14.dp),
+                        color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.28f),
+                        border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(38.dp)
@@ -816,8 +819,8 @@ fun LogWorkoutScreen(
                                     pair.forEach { liftName ->
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.55f),
-                                            border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f)),
+                                            color = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.28f),
+                                            border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(40.dp)
