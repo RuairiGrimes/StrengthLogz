@@ -9,6 +9,8 @@ const fmt = (n) => (n === null || n === undefined || Number.isNaN(n) ? '–' : S
 const round = (n, step = 0.5) => Math.round(n / step) * step;
 
 const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const toDate = (d) => {
   const s = String(d || '').trim();
@@ -33,6 +35,19 @@ const fmtDdMonYyyy = (d) => {
 };
 const fmtDate = (d) => fmtDdMonYyyy(d);
 const shortDate = (d) => fmtDdMonYyyy(d);
+const getDayOfWeek = (d) => {
+  const dt = toDate(d);
+  return Number.isNaN(dt.getTime()) ? '' : DAYS_FULL[dt.getDay()];
+};
+const getShortDayOfWeek = (d) => {
+  const dt = toDate(d);
+  return Number.isNaN(dt.getTime()) ? '' : DAYS_SHORT[dt.getDay()];
+};
+const formatDisplayWithDay = (d) => {
+  const dow = getDayOfWeek(d);
+  const formatted = fmtDdMonYyyy(d);
+  return dow ? `${dow} • ${formatted}` : formatted;
+};
 
 const today = () => {
   const d = new Date();
@@ -115,9 +130,15 @@ const TrainingModeClient = {
     return { Chest: 10, Back: 12, Legs: 10, Shoulders: 9, Arms: 9, Core: 4 };
   },
   isExpectedCutDip(raw, currVal, prevVal, currRel = 0, prevRel = 0) {
-    if (this.normalize(raw) !== 'CUT') return false;
+    const m = this.normalize(raw);
     if (!(prevVal > 0 && currVal > 0 && currVal < prevVal)) return false;
-    return currVal >= prevVal * this.CUT_RETENTION_FLOOR_RATIO || (prevRel > 0 && currRel >= prevRel - 0.01);
+    if (m === 'CUT') {
+      return currVal >= prevVal * this.CUT_RETENTION_FLOOR_RATIO || (prevRel > 0 && currRel >= prevRel - 0.01);
+    }
+    if (m === 'MAINGAIN') {
+      return currVal >= prevVal * 0.985 || (prevRel > 0 && currRel >= prevRel);
+    }
+    return false;
   },
   classifyBodyWeightPace(raw, weeklyRateKg) {
     const m = this.normalize(raw);
@@ -132,8 +153,8 @@ const TrainingModeClient = {
     if (m === 'CUT') {
       if (r >= -0.85 && r <= -0.25) return { status: 'On-pace sustainable cut', isOnTarget: true, detail: 'Steady fat-loss pace (-0.25 to -0.85 kg/wk) ideal for preserving muscle & strength.' };
       if (r < -1.10) return { status: 'Aggressive deficit — watch recovery', isOnTarget: false, detail: 'Losing faster than -1.1 kg/wk; keep intensity high and manage fatigue.' };
-      if (r < -0.85) return { status: 'Brisk deficit', isOnTarget: true, detail: 'Noticeable deficit (-0.85 to -1.10 kg/wk) — prioritize retention & sleep.' };
-      if (r > 0.15) return { status: 'Weight trending up in Cut mode', isOnTarget: false, detail: 'Scale weight rose slightly over the window; check weekly average trend.' };
+      if (r < -0.85) return { status: 'Brisk cut pace', isOnTarget: false, detail: 'Noticeable deficit (-0.85 to -1.10 kg/wk) — prioritize retention & sleep.' };
+      if (r > 0.30) return { status: 'Weight trending up in Cut mode', isOnTarget: false, detail: 'Scale weight rose over the window; check weekly average trend.' };
       return { status: 'Mild cut / recomposition pace', isOnTarget: true, detail: 'Slow loss or steady weight — supportive for strength retention and relative ×BW.' };
     }
     if (r >= -0.20 && r <= 0.20) return { status: 'Steady maingain weight', isOnTarget: true, detail: 'Holding within ±0.20 kg/wk — ideal for steady recomp and micro-gains.' };
@@ -244,9 +265,10 @@ const isBW = (name) => !!exInfo(name).bodyweight;
 
 // ---------------------------------------------------------------- Body Weight & Total Load Engine
 const BodyWeightUtils = {
+  FALLBACK_KG: 157.5 / 2.20462,
   weightOn(dateStr) {
     const list = S.bodyWeights || [];
-    if (!list.length) return 75.0;
+    if (!list.length) return this.FALLBACK_KG;
     const targetIso = toSortableIso(dateStr) || toSortableIso(today());
     const sorted = [...list].sort((a, b) => toSortableIso(a.date).localeCompare(toSortableIso(b.date)));
     let candidate = sorted[0].weightKg;
@@ -328,11 +350,16 @@ function sessionsFor(name, excludeWorkoutId = null) {
   const bw = isBW(name);
   const out = [...byW.values()].map((sess) => {
     sess.sets.sort((a, b) => (a.setNo || 0) - (b.setNo || 0));
-    let e1rm = null, top = null, volume = 0, maxReps = null, totalReps = 0, best = null;
+    let e1rm = null, top = null, topReps = 0, volume = 0, maxReps = null, totalReps = 0, best = null;
     for (const s of sess.sets) {
       const w = s.weight, r = s.reps;
       if (r !== null) { totalReps += r; maxReps = Math.max(maxReps ?? 0, r); }
-      if (w !== null && (r === null || r > 0)) top = Math.max(top ?? -Infinity, w);
+      if (w !== null && (r === null || r > 0)) {
+        if (top === null || w > top || (w === top && (r || 0) > topReps)) {
+          top = w;
+          topReps = r || 0;
+        }
+      }
       if (w !== null && r !== null && r > 0) {
         const load = BodyWeightUtils.totalLoad(name, sess.date, w);
         volume += w * r;
@@ -354,19 +381,23 @@ function sessionsFor(name, excludeWorkoutId = null) {
       rel,
       best,
       top,
+      topReps,
       volume: bw ? (totalReps || null) : (volume || null),
       maxReps,
       totalReps,
     };
   });
   const sorted = out.sort((a, b) => a.t - b.t);
-  let bestE = 0, bestW = 0, bestRel = 0;
+  let bestE = 0, bestW = 0, bestWReps = 0, bestRel = 0;
   for (const s of sorted) {
     s.isE1rmPr = s.e1rm !== null && s.e1rm > bestE + 0.05;
-    s.isWeightPr = s.top !== null && s.top > bestW;
-    s.isRelPr = s.rel !== null && bestRel > 0 && s.rel > bestRel + 0.004;
+    s.isWeightPr = s.top !== null && (s.top > bestW || (s.top === bestW && s.topReps > bestWReps));
+    s.isRelPr = s.rel !== null && s.rel > 0 && s.rel > bestRel + 0.004;
     if (s.e1rm !== null && s.e1rm > bestE) bestE = s.e1rm;
-    if (s.top !== null && s.top > bestW) bestW = s.top;
+    if (s.top !== null && (s.top > bestW || (s.top === bestW && s.topReps > bestWReps))) {
+      bestW = s.top;
+      bestWReps = s.topReps;
+    }
     if (s.rel !== null && s.rel > bestRel) bestRel = s.rel;
   }
   return sorted;
@@ -375,12 +406,12 @@ function sessionsFor(name, excludeWorkoutId = null) {
 function syncProgressRelButton(exerciseName) {
   const btn = $('#progress-open-rel');
   if (!btn) return;
+  btn.classList.remove('hidden');
   const pts = exerciseName ? buildRelativeStrengthDatapoints(exerciseName) : [];
   if (!pts.length) {
-    btn.classList.add('hidden');
+    btn.innerHTML = 'Relative strength';
     return;
   }
-  btn.classList.remove('hidden');
   const latest = pts[pts.length - 1];
   btn.innerHTML = `Relative strength <span class="rel-badge">${latest.rel.toFixed(2)}×</span>`;
 }
@@ -572,7 +603,16 @@ function openRelativeStrengthModal(exerciseName) {
     }
 
     if (!allPoints.length) {
-      root.innerHTML = '<div class="empty">Log a body weight reading and at least one working set to plot relative strength (× BW).</div>';
+      root.innerHTML = `
+        <div class="empty">
+          <div style="margin-bottom:10px;">Log a body weight reading and at least one working set to plot relative strength (× BW).</div>
+          <button type="button" id="rel-empty-log-bw" class="primary compact">Log body weight →</button>
+        </div>
+      `;
+      root.querySelector('#rel-empty-log-bw')?.addEventListener('click', () => {
+        close();
+        showView('bodyweight');
+      });
       return;
     }
 
@@ -593,6 +633,11 @@ function openRelativeStrengthModal(exerciseName) {
       </div>
     `;
 
+    const todayDay = epochDay(today());
+    const inRangePoints = state.rangeDays === 0
+      ? allPoints
+      : allPoints.filter((p) => todayDay - epochDay(p.date) <= state.rangeDays);
+
     const visible = getFiltered();
     if (!visible.length) {
       root.innerHTML = `
@@ -603,18 +648,21 @@ function openRelativeStrengthModal(exerciseName) {
       return;
     }
 
+    const kpiBase = inRangePoints.length ? inRangePoints : visible;
     const chartPts = visible;
-    const peak = chartPts.reduce((best, p) => (!best || p.rel > best.rel ? p : best), null);
-    const first = chartPts[0];
-    const latest = chartPts[chartPts.length - 1];
+    const peak = kpiBase.reduce((best, p) => (!best || p.rel > best.rel ? p : best), null);
+    const first = kpiBase[0];
+    const latest = kpiBase[kpiBase.length - 1];
     const gain = latest.rel - first.rel;
     const gainPct = first.rel > 0 ? (gain / first.rel) * 100 : 0;
+    const bwNetChange = latest.bwKg - first.bwKg;
 
+    const peakVisible = chartPts.reduce((best, p) => (!best || p.rel > best.rel ? p : best), null);
     if (!chartPts.some((p) => keyOf(p) === state.selectedKey)) {
-      state.selectedKey = keyOf(latest);
+      state.selectedKey = keyOf(chartPts[chartPts.length - 1]);
     }
     const selectedIdx = chartPts.findIndex((p) => keyOf(p) === state.selectedKey);
-    const selected = selectedIdx >= 0 ? chartPts[selectedIdx] : latest;
+    const selected = selectedIdx >= 0 ? chartPts[selectedIdx] : chartPts[chartPts.length - 1];
     const selectedKey = keyOf(selected);
 
     const kpiHtml = `
@@ -630,9 +678,9 @@ function openRelativeStrengthModal(exerciseName) {
           <div class="sub">${latest.delta !== null ? `${latest.delta >= 0 ? '+' : ''}${latest.delta.toFixed(2)}× vs prev` : shortDate(latest.date)}</div>
         </div>
         <div class="stat">
-          <div class="lbl">Range gain</div>
+          <div class="lbl">Net change</div>
           <div class="val" style="color:${gain >= 0 ? 'var(--up)' : 'var(--down)'};">${gain >= 0 ? '+' : ''}${gain.toFixed(2)}×</div>
-          <div class="sub">${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(1)}% since ${shortDate(first.date)}</div>
+          <div class="sub">${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(1)}% • BW ${bwNetChange >= 0 ? '+' : ''}${bwNetChange.toFixed(1)}kg</div>
         </div>
       </div>
     `;
@@ -649,8 +697,13 @@ function openRelativeStrengthModal(exerciseName) {
           <b>${shortDate(selected.date)}</b>
           ${selected.isRelPr ? '<span class="rel-badge" style="margin-left:6px;background:rgba(255,209,102,0.16);color:var(--pr);">Rel PR</span>' : ''}
           <span class="muted small" style="margin-left:8px;">${esc(selected.topSetSummary)} • E1RM ${fmt(selected.e1rm)}kg ÷ ${selected.bwKg.toFixed(1)}kg = <b>${selected.rel.toFixed(2)}× BW</b></span>
+          <div class="muted small" style="margin-top:2px;">${esc(bwSourceNote)}${selected.isBodyweightShift ? ' • Driven by BW change' : ''}</div>
         </div>
-        <div class="muted small">${esc(bwSourceNote)}${selected.isBodyweightShift ? ' • Driven by BW change' : ''}</div>
+        <div style="display:flex;gap:4px;align-items:center;">
+          <button type="button" class="ghost compact" id="rel-step-prev" ${selectedIdx <= 0 ? 'disabled' : ''}>←</button>
+          <button type="button" class="ghost compact" id="rel-step-peak">★ Peak</button>
+          <button type="button" class="ghost compact" id="rel-step-next" ${selectedIdx >= chartPts.length - 1 ? 'disabled' : ''}>→</button>
+        </div>
       </div>
     `;
 
@@ -693,6 +746,25 @@ function openRelativeStrengthModal(exerciseName) {
         </table>
       </div>
     `;
+
+    root.querySelector('#rel-step-prev')?.addEventListener('click', () => {
+      if (selectedIdx > 0) {
+        state.selectedKey = keyOf(chartPts[selectedIdx - 1]);
+        render();
+      }
+    });
+    root.querySelector('#rel-step-peak')?.addEventListener('click', () => {
+      if (peakVisible) {
+        state.selectedKey = keyOf(peakVisible);
+        render();
+      }
+    });
+    root.querySelector('#rel-step-next')?.addEventListener('click', () => {
+      if (selectedIdx < chartPts.length - 1) {
+        state.selectedKey = keyOf(chartPts[selectedIdx + 1]);
+        render();
+      }
+    });
 
     const canvas = root.querySelector('#rel-modal-canvas');
     const relValues = chartPts.map((p) => p.rel);
@@ -916,6 +988,9 @@ function openCustomModal({ title, html, cancelText = 'Close', wide = false, larg
 
 // ---------------------------------------------------------------- Navigation
 function showView(name, arg = null) {
+  if ($('#view-log')?.classList.contains('active') && name !== 'log') {
+    flushDraftNow();
+  }
   $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
 
@@ -946,18 +1021,213 @@ function showView(name, arg = null) {
 }
 
 // ---------------------------------------------------------------- LOG WORKOUT VIEW
+const SPLIT_PRESETS = ['Push', 'Pull', 'Legs', 'Full Body', 'Upper', 'Lower'];
 let logExercises = [];
 let draftDebounceTimer = null;
+let draftRestoredBanner = false;
+let editingWorkoutId = null;
+let draftRestoredOnce = false;
 
-function initLog() {
-  $('#log-date').value = today();
-  $('#log-save').addEventListener('click', saveWorkoutFromLog);
-  $('#log-discard').addEventListener('click', () => {
-    if (confirm('Discard current workout in progress?')) {
+function buildCurrentDraftObj() {
+  return {
+    date: $('#log-date')?.value || today(),
+    title: $('#log-title')?.value || '',
+    notes: $('#log-notes')?.value || '',
+    exercises: logExercises.map((ex) => ({
+      name: ex.name,
+      notes: ex.notes || '',
+      sets: (ex.sets || []).map((s, idx) => ({
+        setNo: idx + 1,
+        weight: s.weight ?? null,
+        reps: s.reps ?? null,
+        notes: s.notes || '',
+        isCompleted: !!s.isCompleted,
+      })),
+    })),
+  };
+}
+
+function flushDraftNow() {
+  if (editingWorkoutId) return;
+  clearTimeout(draftDebounceTimer);
+  const d = buildCurrentDraftObj();
+  if (d.title.trim() || d.notes.trim() || d.exercises.length) {
+    window.api.saveDraft(d).catch(() => {});
+  }
+}
+
+function persistDraft() {
+  if (editingWorkoutId) return;
+  clearTimeout(draftDebounceTimer);
+  draftDebounceTimer = setTimeout(() => {
+    window.api.saveDraft(buildCurrentDraftObj()).catch(() => {});
+  }, 300);
+}
+
+function renderSplitPresets() {
+  const host = $('#log-split-presets');
+  if (!host) return;
+  const titleVal = ($('#log-title')?.value || '').trim().toLowerCase();
+  host.innerHTML = SPLIT_PRESETS.map((sp) => {
+    const active = titleVal && titleVal.includes(sp.toLowerCase());
+    return `<button type="button" class="chip ${active ? 'active' : ''}" data-split-preset="${esc(sp)}">${esc(sp)}</button>`;
+  }).join('');
+  host.querySelectorAll('[data-split-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sp = btn.dataset.splitPreset;
+      const inp = $('#log-title');
+      inp.value = inp.value.trim().toLowerCase() === sp.toLowerCase() ? `${sp} Session` : sp;
+      renderSplitPresets();
+      persistDraft();
+    });
+  });
+}
+
+function renderLogBanner() {
+  const banner = $('#log-draft-banner');
+  if (!banner) return;
+  if (editingWorkoutId) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span><b>Editing saved workout</b> — changes will update this session in History.</span>
+        <button type="button" class="ghost compact" id="log-cancel-edit">Cancel edit</button>
+      </div>
+    `;
+    banner.querySelector('#log-cancel-edit')?.addEventListener('click', () => {
+      editingWorkoutId = null;
       logExercises = [];
+      $('#log-heading').textContent = 'Log Workout';
       $('#log-title').value = '';
       $('#log-notes').value = '';
       $('#log-date').value = today();
+      renderSplitPresets();
+      renderLogBanner();
+      renderLogExercises();
+    });
+    return;
+  }
+  if (draftRestoredBanner && logExercises.length > 0) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span><b>Active session restored</b> · ${logExercises.length} exercise${logExercises.length === 1 ? '' : 's'}</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="ghost compact" id="log-banner-dismiss">Dismiss</button>
+          <button type="button" class="danger compact" id="log-banner-discard">Discard</button>
+        </div>
+      </div>
+    `;
+    banner.querySelector('#log-banner-dismiss')?.addEventListener('click', () => {
+      draftRestoredBanner = false;
+      renderLogBanner();
+    });
+    banner.querySelector('#log-banner-discard')?.addEventListener('click', () => {
+      $('#log-discard').click();
+    });
+    return;
+  }
+  banner.classList.add('hidden');
+  banner.innerHTML = '';
+}
+
+function updateLogSessionStats() {
+  let workingSets = 0;
+  let completedSets = 0;
+  let totalTonnage = 0;
+  for (const ex of logExercises) {
+    for (const s of (ex.sets || [])) {
+      const r = Number(s.reps);
+      const w = Number(s.weight);
+      if (s.reps !== null && s.reps !== '' && r > 0) {
+        workingSets++;
+        if (s.weight !== null && s.weight !== '' && w > 0) totalTonnage += w * r;
+      }
+      if (s.isCompleted) completedSets++;
+    }
+  }
+  const pill = $('#log-session-stats');
+  if (pill) {
+    if (logExercises.length > 0) {
+      pill.classList.remove('hidden');
+      const volStr = totalTonnage > 0 ? ` · ${Math.round(totalTonnage).toLocaleString()} kg` : '';
+      const doneStr = completedSets > 0 ? ` · ${completedSets}✓` : '';
+      pill.textContent = `${logExercises.length} lift${logExercises.length === 1 ? '' : 's'} · ${workingSets} sets${volStr}${doneStr}`;
+    } else {
+      pill.classList.add('hidden');
+    }
+  }
+  const saveBtn = $('#log-save');
+  if (saveBtn) {
+    if (editingWorkoutId) {
+      saveBtn.textContent = workingSets > 0 ? `Update workout (${workingSets} sets)` : 'Update workout';
+    } else {
+      saveBtn.textContent = workingSets > 0
+        ? `Save workout (${workingSets} sets${totalTonnage > 0 ? ` • ${Math.round(totalTonnage).toLocaleString()} kg` : ''})`
+        : 'Save workout';
+    }
+  }
+}
+
+function restoreDraftIfPresent() {
+  if (draftRestoredOnce || editingWorkoutId) return;
+  draftRestoredOnce = true;
+  if (S.draft && (S.draft.exercises?.length || S.draft.title || S.draft.notes)) {
+    $('#log-date').value = toSortableIso(S.draft.date) || today();
+    $('#log-title').value = S.draft.title || '';
+    $('#log-notes').value = S.draft.notes || '';
+    logExercises = (S.draft.exercises || []).map((ex) => ({
+      name: ex.name,
+      notes: ex.notes || '',
+      showNotesEditor: !!(ex.notes && ex.notes.trim()),
+      sets: (ex.sets || []).map((s, idx) => ({
+        setNo: idx + 1,
+        weight: s.weight ?? null,
+        reps: s.reps ?? null,
+        notes: s.notes || '',
+        isCompleted: !!s.isCompleted,
+      })),
+    }));
+    draftRestoredBanner = logExercises.length > 0;
+    renderSplitPresets();
+    renderLogBanner();
+    renderLogExercises();
+  }
+}
+
+function initLog() {
+  $('#log-date').value = today();
+  renderSplitPresets();
+
+  ['#log-date', '#log-title', '#log-notes'].forEach((sel) => {
+    const el = $(sel);
+    el?.addEventListener('input', () => {
+      if (sel === '#log-title') renderSplitPresets();
+      persistDraft();
+    });
+    el?.addEventListener('change', () => {
+      if (sel === '#log-date') renderLogExercises();
+      persistDraft();
+    });
+  });
+
+  window.addEventListener('beforeunload', flushDraftNow);
+
+  $('#log-save').addEventListener('click', saveWorkoutFromLog);
+  $('#log-plates-btn')?.addEventListener('click', () => {
+    openPlateCalculatorModal(60, null);
+  });
+  $('#log-discard').addEventListener('click', () => {
+    if (confirm(editingWorkoutId ? 'Cancel editing this workout?' : 'Discard current workout in progress?')) {
+      editingWorkoutId = null;
+      draftRestoredBanner = false;
+      logExercises = [];
+      $('#log-heading').textContent = 'Log Workout';
+      $('#log-title').value = '';
+      $('#log-notes').value = '';
+      $('#log-date').value = today();
+      renderSplitPresets();
+      renderLogBanner();
       renderLogExercises();
       window.api.clearDraft().catch(() => {});
       toast('Workout discarded');
@@ -980,47 +1250,29 @@ function initLog() {
       $('#add-ex-btn').click();
     }
   });
-
-  // Restore draft if any
-  if (S.draft && (S.draft.exercises?.length || S.draft.title || S.draft.notes)) {
-    $('#log-date').value = S.draft.date || today();
-    $('#log-title').value = S.draft.title || '';
-    $('#log-notes').value = S.draft.notes || '';
-    logExercises = S.draft.exercises || [];
-  }
 }
 
-function persistDraft() {
-  clearTimeout(draftDebounceTimer);
-  draftDebounceTimer = setTimeout(() => {
-    const draft = {
-      date: $('#log-date').value,
-      title: $('#log-title').value,
-      notes: $('#log-notes').value,
-      exercises: logExercises,
-    };
-    window.api.saveDraft(draft).catch(() => {});
-  }, 400);
-}
-
-function addExerciseToLog(exerciseName, prefilledSets = null) {
+function addExerciseToLog(exerciseName, prefilledSets = null, initialNotes = '') {
   const prevSessions = sessionsFor(exerciseName);
   const latestSess = prevSessions[prevSessions.length - 1];
-  const lastSets = latestSess ? latestSess.sets : [];
+  const lastValidSets = (latestSess ? latestSess.sets : []).filter((s) => Number(s.reps) > 0);
 
   const sets = prefilledSets && prefilledSets.length
     ? prefilledSets.map((ps, i) => ({
         setNo: i + 1,
-        weight: ps.weight !== '' && ps.weight !== null ? Number(ps.weight) : null,
-        reps: ps.reps !== '' && ps.reps !== null ? Number(ps.reps) : null,
+        weight: ps.weight !== '' && ps.weight !== null && ps.weight !== undefined ? Number(ps.weight) : null,
+        reps: ps.reps !== '' && ps.reps !== null && ps.reps !== undefined ? Number(ps.reps) : null,
         notes: ps.notes || '',
+        isCompleted: !!ps.isCompleted,
       }))
-    : (lastSets.length
-      ? lastSets.map((ls, i) => ({ setNo: i + 1, weight: ls.weight, reps: ls.reps, notes: '' }))
-      : [{ setNo: 1, weight: null, reps: null, notes: '' }]);
+    : (lastValidSets.length
+      ? lastValidSets.map((ls, i) => ({ setNo: i + 1, weight: ls.weight, reps: ls.reps, notes: '', isCompleted: false }))
+      : [{ setNo: 1, weight: null, reps: null, notes: '', isCompleted: false }]);
 
   logExercises.push({
     name: exerciseName,
+    notes: initialNotes || '',
+    showNotesEditor: !!(initialNotes && initialNotes.trim()),
     sets,
   });
 
@@ -1028,50 +1280,61 @@ function addExerciseToLog(exerciseName, prefilledSets = null) {
   persistDraft();
 }
 
-function computeSetRadarLabel(exName, workoutDate, w, r, histPeakE1rm, histPeakRel) {
-  if (r === 0 || (r !== null && r <= 0)) {
-    return '<span class="err" style="font-size:10px;margin-left:4px;">FAILED (0r)</span>';
+function computeSetRadarInfo(exName, workoutDate, w, r, histPeakE1rm, histPeakRel, histPeakWeight) {
+  if (r === 0 || (r !== null && r !== undefined && r <= 0)) {
+    return {
+      html: '<span class="err" style="font-size:10px;margin-left:4px;" title="Failed attempt (0 reps) — excluded from PRs & volume">FAILED (0r)</span>',
+      state: 'failed',
+    };
   }
-  if (!r || w === null || w === undefined) return '';
+  if (!r || w === null || w === undefined) return { html: '', state: '' };
   const e1rm = Math.round(BodyWeightUtils.calculateE1rm(exName, workoutDate, w, r) * 10) / 10;
-  if (!(e1rm > 0)) return '';
+  if (!(e1rm > 0)) return { html: '', state: '' };
   const mode = TrainingModeClient.normalize(S.trainingMode);
   const hasBw = (S.bodyWeights || []).length > 0;
   const bwKg = hasBw ? BodyWeightUtils.weightOn(workoutDate) : 0;
   const rel = bwKg > 0 ? Math.round((e1rm / bwKg) * 100) / 100 : 0;
 
   if (histPeakE1rm > 0 && e1rm > histPeakE1rm + 0.1) {
-    return '<span class="badge-rel-pr" style="margin-left:4px;">PR</span>';
+    const delta = Math.round((e1rm - histPeakE1rm) * 10) / 10;
+    return { html: `<span class="badge-rel-pr" style="margin-left:4px;">PR +${fmt(delta)}k</span>`, state: 'pr' };
+  }
+  if (histPeakWeight > 0 && w > histPeakWeight + 0.01) {
+    return { html: `<span class="badge-rel-pr" style="margin-left:4px;">Top wt ${fmt(w)}k</span>`, state: 'pr' };
   }
   if (hasBw && histPeakRel > 0 && rel > histPeakRel + 0.004) {
-    return `<span class="badge-rel-pr" style="margin-left:4px;">Rel PR (${rel.toFixed(2)}×)</span>`;
+    const rDelta = Math.round((rel - histPeakRel) * 100) / 100;
+    return { html: `<span class="badge-rel-pr" style="margin-left:4px;">Rel PR +${rDelta.toFixed(2)}×</span>`, state: 'pr' };
   }
   if (mode === 'CUT' && histPeakE1rm > 0 && e1rm >= histPeakE1rm * TrainingModeClient.CUT_RETENTION_FLOOR_RATIO) {
     const pct = Math.round((e1rm / histPeakE1rm) * 100);
-    return `<span class="delta-retained" style="font-size:10px;margin-left:4px;">${pct}% held</span>`;
+    return { html: `<span class="delta-retained" style="font-size:10px;margin-left:4px;">${pct}% held</span>`, state: 'held' };
   }
-  return '';
+  return { html: '', state: '' };
 }
 
 function renderLogExercises() {
   const host = $('#log-exercises');
+  updateLogSessionStats();
   if (!logExercises.length) {
-    host.innerHTML = '<div class="empty">No exercises added yet. Pick one below to start logging.</div>';
+    host.innerHTML = '<div class="empty">No exercises added yet. Pick one below or load a program day to start logging.</div>';
     return;
   }
 
   const workoutDate = $('#log-date').value || today();
   const hasBw = (S.bodyWeights || []).length > 0;
-  const bwTodayKg = hasBw ? BodyWeightUtils.weightOn(workoutDate) : 0;
+  const bwTodayKg = hasBw ? BodyWeightUtils.weightOn(workoutDate) : BodyWeightUtils.FALLBACK_KG;
 
   host.innerHTML = logExercises.map((ex, exIdx) => {
     const info = exInfo(ex.name);
     const bw = isBW(ex.name);
     const activeGoal = getActiveGoalForExercise(ex.name);
-    const prevSessions = sessionsFor(ex.name);
+    const prevSessions = sessionsFor(ex.name, editingWorkoutId);
     const last = prevSessions[prevSessions.length - 1];
+    const lastValidSets = (last ? last.sets : []).filter((s) => Number(s.reps) > 0);
     const histPeakE1rm = prevSessions.reduce((m, s) => Math.max(m, s.e1rm || 0), 0);
     const histPeakRel = prevSessions.reduce((m, s) => Math.max(m, s.rel || 0), 0);
+    const histPeakWeight = prevSessions.reduce((m, s) => Math.max(m, s.top || 0), 0);
     const hint = last ? `Last (${shortDate(last.date)}): <b>${summarize(ex.name, last.sets)}</b>` : 'First time logging this lift';
 
     let bestCardE1rm = 0;
@@ -1080,50 +1343,92 @@ function renderLogExercises() {
         ? Math.round(BodyWeightUtils.calculateE1rm(ex.name, workoutDate, s.weight, s.reps) * 10) / 10
         : null;
       if (e1rm && e1rm > bestCardE1rm) bestCardE1rm = e1rm;
-      const radar = computeSetRadarLabel(ex.name, workoutDate, s.weight, s.reps, histPeakE1rm, histPeakRel);
+      const radar = computeSetRadarInfo(ex.name, workoutDate, s.weight, s.reps, histPeakE1rm, histPeakRel, histPeakWeight);
+      const prevSet = lastValidSets[sIdx] || null;
+      const prevLabel = prevSet
+        ? `${bw && (!prevSet.weight || prevSet.weight <= 0) ? 'BW' : fmt(prevSet.weight)}×${prevSet.reps}`
+        : '–';
+      const inpCls = radar.state === 'failed' ? 'inp-failed' : (radar.state === 'pr' ? 'inp-pr' : '');
 
       return `
-        <tr data-ex="${exIdx}" data-set="${sIdx}" data-peak-e1rm="${histPeakE1rm}" data-peak-rel="${histPeakRel}">
+        <tr class="${s.isCompleted ? 'set-done' : ''}" data-ex="${exIdx}" data-set="${sIdx}" data-peak-e1rm="${histPeakE1rm}" data-peak-rel="${histPeakRel}" data-peak-wt="${histPeakWeight}">
           <td class="n">${sIdx + 1}</td>
-          <td class="w"><input type="number" step="0.5" class="set-w" value="${s.weight ?? ''}" placeholder="${bw ? '+kg' : 'kg'}" /></td>
-          <td class="r"><input type="number" step="1" class="set-r" value="${s.reps ?? ''}" placeholder="reps" /></td>
-          <td class="e1rm">${e1rm ? `${e1rm}k` : '–'}${radar}</td>
-          <td class="x"><button class="icon del-set" title="Delete set">✕</button></td>
+          <td class="prev-col">${prevSet ? `<button type="button" class="prev-pill" data-prev-w="${prevSet.weight ?? 0}" data-prev-r="${prevSet.reps}" title="Click to copy previous set">${esc(prevLabel)}</button>` : '<span class="muted small">–</span>'}</td>
+          <td class="w"><input type="number" step="0.25" class="set-w ${inpCls}" value="${s.weight ?? ''}" placeholder="${bw ? '+kg' : 'kg'}" /></td>
+          <td class="r"><input type="number" step="1" class="set-r ${inpCls}" value="${s.reps ?? ''}" placeholder="reps" /></td>
+          <td class="e1rm">${e1rm ? `${e1rm}k` : '–'}${radar.html}</td>
+          <td class="done-col"><button type="button" class="done-toggle ${s.isCompleted ? 'checked' : ''}" title="Mark set completed">✓</button></td>
+          <td class="x"><button type="button" class="icon del-set" title="Delete set">✕</button></td>
         </tr>
       `;
     }).join('');
 
     const bestRelStr = bestCardE1rm > 0 && (hasBw || bw) && bwTodayKg > 0
       ? ` • ${(bestCardE1rm / bwTodayKg).toFixed(2)}× BW`
-      : (bestCardE1rm > 0 && bw ? ` • ${(bestCardE1rm / BodyWeightUtils.weightOn(workoutDate)).toFixed(2)}× BW` : '');
+      : '';
 
+    let inlineGoalBanner = '';
+    if (activeGoal && typeof GoalEngine !== 'undefined') {
+      const ev = evaluateGoalDesktop(activeGoal);
+      const live = GoalEngine.evaluateLiveSession(ev, ex.sets, bwTodayKg);
+      inlineGoalBanner = `
+        <div class="live-goal-strip" data-goal-ex="${esc(ex.name)}">
+          <div>
+            <span class="badge-rel-pr" style="margin-right:6px;">${esc(live.sessionGrade)}</span>
+            <b>${live.updatedProgressPct}% of goal</b> · <span class="muted small">${esc(live.nextSetCallout)}</span>
+          </div>
+          <button type="button" class="ghost compact goal-progress-btn" data-goal-ex="${esc(ex.name)}">Goal coach →</button>
+        </div>
+      `;
+    }
+
+    const hasNotes = !!(ex.notes && ex.notes.trim());
     return `
       <div class="card ex-card" data-ex="${exIdx}">
         <div class="ex-head">
           <span class="ex-name" data-jump-progress="${esc(ex.name)}">${esc(ex.name)}</span>
           <span class="tag">${esc(info.category || 'Other')}</span>
           ${bw ? '<span class="tag" style="color:var(--pr);border-color:rgba(255,209,102,0.4)">BW</span>' : ''}
-          ${activeGoal ? `<button class="primary compact goal-progress-btn" data-goal-ex="${esc(ex.name)}" style="margin-left:8px;font-size:11px;padding:3px 8px;">Goal progress</button>` : ''}
           <div class="spacer"></div>
-          <button class="ghost compact del-ex danger" title="Remove exercise">Remove</button>
+          ${lastValidSets.length ? `<button type="button" class="ghost compact copy-last-btn" title="Replace sets with last session">Copy last</button>` : ''}
+          <button type="button" class="ghost compact open-plates-btn" title="Open Plate Calculator for this exercise">Plates</button>
+          ${activeGoal ? `<button type="button" class="primary compact goal-progress-btn" data-goal-ex="${esc(ex.name)}" style="font-size:11px;padding:3px 8px;">Goal</button>` : ''}
+          <button type="button" class="ghost compact del-ex danger" title="Remove exercise">Remove</button>
         </div>
         <div class="ex-hint">${hint}</div>
+        ${inlineGoalBanner}
         <table class="sets">
           <thead>
             <tr>
               <th class="n">Set</th>
+              <th class="prev-col">Prev</th>
               <th class="w">${bw ? 'Added kg' : 'Weight (kg)'}</th>
               <th class="r">Reps</th>
               <th class="e1rm">${bw ? 'Tot E1RM' : 'Est 1RM'}</th>
+              <th class="done-col">Done</th>
               <th class="x"></th>
             </tr>
           </thead>
           <tbody>${setsRows}</tbody>
         </table>
-        <div class="ex-foot" style="display:flex;justify-content:space-between;align-items:center;">
-          <button class="ghost compact add-set">+ Add set</button>
-          ${bestCardE1rm > 0 ? `<span class="muted small">Best E1RM: <b>${bestCardE1rm} kg</b>${bestRelStr}</span>` : ''}
+        <div class="ex-foot" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="ghost compact add-set">+ Add set</button>
+            <button type="button" class="ghost compact toggle-notes-btn ${hasNotes ? 'has-notes' : ''}">${hasNotes ? 'Notes •' : 'Notes'}</button>
+            <span class="muted small" style="margin-left:4px;">Open sets:</span>
+            <button type="button" class="chip inc-chip" data-inc-w="1.25">+1.25k</button>
+            <button type="button" class="chip inc-chip" data-inc-w="2.5">+2.5k</button>
+            <button type="button" class="chip inc-chip" data-inc-w="5">+5k</button>
+            <button type="button" class="chip inc-chip" data-inc-r="1">+1 rep</button>
+          </div>
+          <span class="muted small ex-best-e1rm">${bestCardE1rm > 0 ? `Best E1RM: <b>${bestCardE1rm} kg</b>${bestRelStr}` : ''}</span>
         </div>
+        ${ex.showNotesEditor ? `
+          <div class="ex-notes-box">
+            <textarea rows="2" class="ex-notes-input" placeholder="Add notes for ${esc(ex.name)} (saved to Set 1)...">${esc(ex.notes || '')}</textarea>
+            <button type="button" class="primary compact save-ex-note-btn">Save note</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
@@ -1134,14 +1439,16 @@ function renderLogExercises() {
 function bindLogEvents() {
   const host = $('#log-exercises');
 
-  // Input changes
   host.querySelectorAll('input.set-w, input.set-r').forEach((inp) => {
     inp.addEventListener('input', (e) => {
       const tr = e.target.closest('tr');
+      const card = e.target.closest('.ex-card');
       const exIdx = Number(tr.dataset.ex);
       const sIdx = Number(tr.dataset.set);
-      const wVal = tr.querySelector('.set-w').value.trim();
-      const rVal = tr.querySelector('.set-r').value.trim();
+      const wInp = tr.querySelector('.set-w');
+      const rInp = tr.querySelector('.set-r');
+      const wVal = wInp.value.trim();
+      const rVal = rInp.value.trim();
 
       const w = wVal === '' ? null : Number(wVal);
       const r = rVal === '' ? null : Number(rVal);
@@ -1152,15 +1459,38 @@ function bindLogEvents() {
       const e1rmEl = tr.querySelector('.e1rm');
       const peakE = Number(tr.dataset.peakE1rm) || 0;
       const peakRel = Number(tr.dataset.peakRel) || 0;
+      const peakWt = Number(tr.dataset.peakWt) || 0;
       const dateStr = $('#log-date').value || today();
-      const radar = computeSetRadarLabel(logExercises[exIdx].name, dateStr, w, r, peakE, peakRel);
+      const radar = computeSetRadarInfo(logExercises[exIdx].name, dateStr, w, r, peakE, peakRel, peakWt);
+      wInp.classList.toggle('inp-failed', radar.state === 'failed');
+      rInp.classList.toggle('inp-failed', radar.state === 'failed');
+      wInp.classList.toggle('inp-pr', radar.state === 'pr');
+      rInp.classList.toggle('inp-pr', radar.state === 'pr');
+
       if (r && r > 0 && w !== null) {
         const eVal = Math.round(BodyWeightUtils.calculateE1rm(logExercises[exIdx].name, dateStr, w, r) * 10) / 10;
-        e1rmEl.innerHTML = `${eVal}k${radar}`;
+        e1rmEl.innerHTML = `${eVal}k${radar.html}`;
       } else {
-        e1rmEl.innerHTML = `–${radar}`;
+        e1rmEl.innerHTML = `–${radar.html}`;
       }
 
+      // Live card Best E1RM & session stats
+      let bestCard = 0;
+      for (const st of logExercises[exIdx].sets) {
+        if (st.reps && st.reps > 0 && st.weight !== null) {
+          const ev = Math.round(BodyWeightUtils.calculateE1rm(logExercises[exIdx].name, dateStr, st.weight, st.reps) * 10) / 10;
+          if (ev > bestCard) bestCard = ev;
+        }
+      }
+      const bwKg = BodyWeightUtils.weightOn(dateStr);
+      const hasBw = (S.bodyWeights || []).length > 0 || isBW(logExercises[exIdx].name);
+      const bestEl = card?.querySelector('.ex-best-e1rm');
+      if (bestEl) {
+        bestEl.innerHTML = bestCard > 0
+          ? `Best E1RM: <b>${bestCard} kg</b>${hasBw && bwKg > 0 ? ` • ${(bestCard / bwKg).toFixed(2)}× BW` : ''}`
+          : '';
+      }
+      updateLogSessionStats();
       persistDraft();
     });
 
@@ -1169,11 +1499,13 @@ function bindLogEvents() {
         e.preventDefault();
         const tr = e.target.closest('tr');
         const exIdx = Number(tr.dataset.ex);
+        const lastSet = logExercises[exIdx].sets[logExercises[exIdx].sets.length - 1];
         logExercises[exIdx].sets.push({
           setNo: logExercises[exIdx].sets.length + 1,
-          weight: logExercises[exIdx].sets[logExercises[exIdx].sets.length - 1]?.weight ?? null,
-          reps: null,
+          weight: lastSet?.weight ?? null,
+          reps: lastSet?.reps ?? null,
           notes: '',
+          isCompleted: false,
         });
         renderLogExercises();
         persistDraft();
@@ -1181,7 +1513,121 @@ function bindLogEvents() {
     });
   });
 
-  // Add set button
+  // Prev pill 1-click auto-fill
+  host.querySelectorAll('.prev-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tr = btn.closest('tr');
+      const exIdx = Number(tr.dataset.ex);
+      const sIdx = Number(tr.dataset.set);
+      logExercises[exIdx].sets[sIdx].weight = Number(btn.dataset.prevW);
+      logExercises[exIdx].sets[sIdx].reps = Number(btn.dataset.prevR);
+      renderLogExercises();
+      persistDraft();
+    });
+  });
+
+  // Done completion toggle
+  host.querySelectorAll('.done-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tr = btn.closest('tr');
+      const exIdx = Number(tr.dataset.ex);
+      const sIdx = Number(tr.dataset.set);
+      logExercises[exIdx].sets[sIdx].isCompleted = !logExercises[exIdx].sets[sIdx].isCompleted;
+      renderLogExercises();
+      persistDraft();
+    });
+  });
+
+  // Increment chips apply to all open (uncompleted) sets
+  host.querySelectorAll('.inc-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      const incW = btn.dataset.incW ? Number(btn.dataset.incW) : 0;
+      const incR = btn.dataset.incR ? Number(btn.dataset.incR) : 0;
+      let changed = 0;
+      for (const s of logExercises[exIdx].sets) {
+        if (s.isCompleted) continue;
+        if (incW) {
+          s.weight = Math.round(((Number(s.weight) || 0) + incW) * 100) / 100;
+          changed++;
+        }
+        if (incR) {
+          s.reps = (Number(s.reps) || 0) + incR;
+          changed++;
+        }
+      }
+      if (!changed) toast('All sets are marked done — uncheck a set to adjust it');
+      renderLogExercises();
+      persistDraft();
+    });
+  });
+
+  // Copy last session
+  host.querySelectorAll('.copy-last-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      const ex = logExercises[exIdx];
+      const prevSessions = sessionsFor(ex.name, editingWorkoutId);
+      const last = prevSessions[prevSessions.length - 1];
+      const valid = (last?.sets || []).filter((s) => Number(s.reps) > 0);
+      if (!valid.length) return;
+      ex.sets = valid.map((s, i) => ({ setNo: i + 1, weight: s.weight, reps: s.reps, notes: '', isCompleted: false }));
+      renderLogExercises();
+      persistDraft();
+      toast(`Copied last session for ${ex.name}`, 'success');
+    });
+  });
+
+  // Plate calculator button
+  host.querySelectorAll('.open-plates-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      const ex = logExercises[exIdx];
+      const targetIdx = ex.sets.findIndex((s) => !s.isCompleted);
+      const useIdx = targetIdx >= 0 ? targetIdx : Math.max(0, ex.sets.length - 1);
+      const currW = Number(ex.sets[useIdx]?.weight) || 60;
+      openPlateCalculatorModal(currW, (appliedKg) => {
+        if (ex.sets[useIdx]) {
+          ex.sets[useIdx].weight = appliedKg;
+          renderLogExercises();
+          persistDraft();
+          toast(`Applied ${fmt(appliedKg)} kg to Set ${useIdx + 1} of ${ex.name}`, 'success');
+        }
+      });
+    });
+  });
+
+  // Notes toggle & save
+  host.querySelectorAll('.toggle-notes-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      logExercises[exIdx].showNotesEditor = !logExercises[exIdx].showNotesEditor;
+      renderLogExercises();
+    });
+  });
+  host.querySelectorAll('.ex-notes-input').forEach((ta) => {
+    ta.addEventListener('input', () => {
+      const card = ta.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      logExercises[exIdx].notes = ta.value;
+      persistDraft();
+    });
+  });
+  host.querySelectorAll('.save-ex-note-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.ex-card');
+      const exIdx = Number(card.dataset.ex);
+      logExercises[exIdx].notes = (logExercises[exIdx].notes || '').trim();
+      flushDraftNow();
+      toast('Exercise note saved', 'success');
+    });
+  });
+
+  // Add set button (copies both weight & reps)
   host.querySelectorAll('.add-set').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       const card = e.target.closest('.ex-card');
@@ -1190,8 +1636,9 @@ function bindLogEvents() {
       logExercises[exIdx].sets.push({
         setNo: logExercises[exIdx].sets.length + 1,
         weight: lastSet ? lastSet.weight : null,
-        reps: null,
+        reps: lastSet ? lastSet.reps : null,
         notes: '',
+        isCompleted: false,
       });
       renderLogExercises();
       persistDraft();
@@ -1231,43 +1678,104 @@ function bindLogEvents() {
     });
   });
 
-  // Goal Progress button
+  // Goal Progress button (passes live sets + auto-fill callback)
   host.querySelectorAll('.goal-progress-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const exName = btn.dataset.goalEx;
       const g = getActiveGoalForExercise(exName);
-      if (g) openGoalProgressModal(g);
+      const exIdx = logExercises.findIndex((e) => e.name.toLowerCase() === exName.toLowerCase());
+      if (g) {
+        openGoalProgressModal(g, exIdx >= 0 ? logExercises[exIdx].sets : null, exIdx >= 0 ? (prescribedSets) => {
+          logExercises[exIdx].sets = prescribedSets.map((ps, i) => ({
+            setNo: i + 1,
+            weight: ps.weightKg,
+            reps: ps.reps,
+            notes: '',
+            isCompleted: false,
+          }));
+          renderLogExercises();
+          persistDraft();
+          toast(`Auto-filled prescribed sets for ${exName}`, 'success');
+        } : null);
+      }
     });
   });
 }
 
 function loadPlanIntoLogger(plan) {
   if (!plan || !plan.exercises) return;
+  editingWorkoutId = null;
+  draftRestoredBanner = false;
+  $('#log-heading').textContent = 'Log Workout';
   $('#log-title').value = plan.title || '';
   $('#log-notes').value = plan.notes || '';
   $('#log-date').value = today();
 
   logExercises = plan.exercises.map((item) => {
-    const prevSets = sessionsFor(item.exerciseName);
-    const lastSess = prevSets[prevSets.length - 1];
-    const lastWeight = lastSess?.top ?? null;
+    const prevSessions = sessionsFor(item.exerciseName);
+    const lastSess = prevSessions[prevSessions.length - 1];
+    const lastValidSets = (lastSess?.sets || []).filter((s) => Number(s.reps) > 0);
+    const lastTopWeight = lastSess?.top ?? null;
 
-    const sets = (item.prescribedSets || []).map((ps, idx) => ({
-      setNo: idx + 1,
-      weight: ps.weight !== '' && ps.weight !== null ? Number(ps.weight) : lastWeight,
-      reps: ps.reps !== '' && ps.reps !== null ? Number(ps.reps) : 8,
-      notes: ps.notes || '',
-    }));
+    const sets = (item.prescribedSets || []).map((ps, sIdx) => {
+      const fallbackW = lastValidSets[sIdx]?.weight ?? lastTopWeight;
+      return {
+        setNo: sIdx + 1,
+        weight: ps.weight !== '' && ps.weight !== null && ps.weight !== undefined ? Number(ps.weight) : fallbackW,
+        reps: ps.reps !== '' && ps.reps !== null && ps.reps !== undefined ? Number(ps.reps) : 8,
+        notes: ps.notes || '',
+        isCompleted: false,
+      };
+    });
 
     return {
       name: item.exerciseName,
-      sets: sets.length ? sets : [{ setNo: 1, weight: lastWeight, reps: 8, notes: '' }],
+      notes: '',
+      showNotesEditor: false,
+      sets: sets.length ? sets : [{ setNo: 1, weight: lastTopWeight, reps: 8, notes: '', isCompleted: false }],
     };
   });
 
+  renderSplitPresets();
+  renderLogBanner();
   renderLogExercises();
   persistDraft();
   toast(`Loaded "${plan.title || 'Workout'}" into logger!`, 'success');
+}
+
+function loadWorkoutForEdit(workoutId) {
+  const w = S.workouts.find((x) => x.id === workoutId);
+  if (!w) return;
+  const sets = idx.byW.get(workoutId) || [];
+  const grouped = groupByExercise(sets);
+
+  editingWorkoutId = workoutId;
+  draftRestoredBanner = false;
+  $('#log-heading').textContent = 'Edit Workout';
+  $('#log-date').value = toSortableIso(w.date) || today();
+  $('#log-title').value = w.title || '';
+  $('#log-notes').value = w.notes || '';
+
+  logExercises = [...grouped.entries()].map(([name, exSets]) => {
+    const firstNote = exSets[0]?.notes ? exSets[0].notes.trim() : '';
+    return {
+      name,
+      notes: firstNote,
+      showNotesEditor: !!firstNote,
+      sets: exSets.map((s, i) => ({
+        setNo: i + 1,
+        weight: s.weight,
+        reps: s.reps,
+        notes: i === 0 && firstNote ? '' : (s.notes || ''),
+        isCompleted: Number(s.reps) > 0,
+      })),
+    };
+  });
+
+  showView('log');
+  renderSplitPresets();
+  renderLogBanner();
+  renderLogExercises();
 }
 
 async function saveWorkoutFromLog() {
@@ -1277,14 +1785,17 @@ async function saveWorkoutFromLog() {
   const setsToSave = [];
   for (const ex of logExercises) {
     let sNo = 1;
+    const exNote = (ex.notes || '').trim();
     for (const s of ex.sets) {
-      if (s.reps === null && s.weight === null) continue;
+      const hasSetData = s.reps !== null || s.weight !== null || (s.notes && s.notes.trim()) || (sNo === 1 && exNote);
+      if (!hasSetData) continue;
+      const curSetNo = sNo++;
       setsToSave.push({
         exercise: ex.name,
-        setNo: sNo++,
+        setNo: curSetNo,
         weight: s.weight,
         reps: s.reps,
-        notes: s.notes || '',
+        notes: (curSetNo === 1 && exNote) ? exNote : (s.notes || ''),
       });
     }
   }
@@ -1301,21 +1812,29 @@ async function saveWorkoutFromLog() {
     sets: setsToSave,
   };
 
+  const wasEditingId = editingWorkoutId;
   await busy(async () => {
+    if (wasEditingId) {
+      await window.api.deleteWorkout(wasEditingId);
+    }
     const res = await window.api.saveWorkout(workoutPayload);
     setState(res.state || res);
-    await window.api.clearDraft();
+    if (!wasEditingId) await window.api.clearDraft();
 
+    editingWorkoutId = null;
+    draftRestoredBanner = false;
     logExercises = [];
+    $('#log-heading').textContent = 'Log Workout';
     $('#log-title').value = '';
     $('#log-notes').value = '';
     $('#log-date').value = today();
+    renderSplitPresets();
+    renderLogBanner();
     renderLogExercises();
 
-    toast('Workout saved', 'success');
+    toast(wasEditingId ? 'Workout updated' : 'Workout saved', 'success');
 
-    // If any goal was updated in this session, surface the Exercise Goal Report
-    if (res.updatedGoals && res.updatedGoals.length > 0) {
+    if (!wasEditingId && res.updatedGoals && res.updatedGoals.length > 0) {
       const topGoal = res.updatedGoals[0];
       toast(`Goal progress logged for ${topGoal.exerciseName}`, 'success');
       setTimeout(() => openExerciseGoalReportModal(topGoal.id), 400);
@@ -1325,8 +1844,200 @@ async function saveWorkoutFromLog() {
   });
 }
 
+// ---------------------------------------------------------------- PLATE CALCULATOR MODAL
+function openPlateCalculatorModal(initialWeightKg = 60, onApply = null) {
+  let equip = (initialWeightKg >= 5 && initialWeightKg <= 40) ? 'dumbbell' : 'barbell';
+  let barKg = equip === 'dumbbell' ? 5 : 20;
+  let targetKg = Math.max(barKg, Number(initialWeightKg) || 60);
+
+  const PLATE_META = {
+    20:   { color: '#2563eb', h: 1.00, label: '20' },
+    15:   { color: '#eab308', h: 0.88, label: '15' },
+    10:   { color: '#16a34a', h: 0.76, label: '10' },
+    5:    { color: '#e5e7eb', h: 0.62, label: '5' },
+    2.5:  { color: '#dc2626', h: 0.50, label: '2.5' },
+    1.25: { color: '#94a3b8', h: 0.40, label: '1.25' },
+  };
+
+  const solvePlates = (weight, bar, mode) => {
+    const avail = mode === 'dumbbell' ? [2.5, 1.25] : [20, 15, 10, 5, 2.5, 1.25];
+    const perSide = Math.max(0, (weight - bar) / 2);
+    let rem = perSide;
+    const plates = [];
+    for (const p of avail) {
+      while (rem + 0.001 >= p) {
+        plates.push(p);
+        rem -= p;
+      }
+    }
+    const perSideLoaded = plates.reduce((a, b) => a + b, 0);
+    const achieved = Math.round((bar + perSideLoaded * 2) * 100) / 100;
+    return { plates, perSideLoaded: Math.round(perSideLoaded * 100) / 100, achieved, exact: Math.abs(achieved - weight) < 0.01 };
+  };
+
+  const { body, close } = openCustomModal({
+    title: 'Plate Calculator',
+    wide: true,
+    cancelText: 'Close',
+    html: `
+      <div class="plate-calc">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <div class="seg" id="pc-equip-seg">
+            <button type="button" data-eq="barbell" class="${equip === 'barbell' ? 'active' : ''}">Olympic Barbell</button>
+            <button type="button" data-eq="dumbbell" class="${equip === 'dumbbell' ? 'active' : ''}">Adjustable Dumbbell</button>
+          </div>
+          <div class="seg ${equip === 'dumbbell' ? 'hidden' : ''}" id="pc-bar-seg">
+            <button type="button" data-bar="20" class="${barKg === 20 ? 'active' : ''}">20 kg bar</button>
+            <button type="button" data-bar="15" class="${barKg === 15 ? 'active' : ''}">15 kg bar</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:8px;justify-content:center;margin-bottom:8px;">
+            <button type="button" class="ghost compact" data-step="-2.5">−2.5</button>
+            <input type="number" id="pc-weight-input" step="0.5" value="${fmt(targetKg)}" style="width:110px;text-align:center;font-size:18px;font-weight:700;" />
+            <span class="muted small">kg</span>
+            <button type="button" class="ghost compact" data-step="2.5">+2.5</button>
+          </div>
+          <div class="chips" style="justify-content:center;">
+            ${[-5, -1.25, 1.25, 5].map((d) => `<button type="button" class="chip" data-step="${d}">${d > 0 ? '+' : ''}${d} kg</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px;margin-bottom:12px;text-align:center;">
+          <canvas id="pc-canvas" width="520" height="140" style="width:100%;max-width:520px;height:140px;"></canvas>
+          <div id="pc-status" class="muted small" style="margin-top:6px;"></div>
+          <div id="pc-chips" class="chips" style="justify-content:center;margin-top:8px;"></div>
+        </div>
+
+        ${onApply ? `<div style="display:flex;justify-content:flex-end;"><button type="button" id="pc-apply-btn" class="primary">Apply to Set</button></div>` : ''}
+      </div>
+    `,
+  });
+
+  const drawCanvas = (plates) => {
+    const canvas = body.querySelector('#pc-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const cy = H / 2;
+    // Bar shaft
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(20, cy - 5, 120, 10);
+    // Collar
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(140, cy - 16, 16, 32);
+    // Sleeve
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(156, cy - 8, W - 180, 16);
+
+    // Draw plates from collar outward
+    let x = 160;
+    const maxH = 112;
+    for (const p of plates) {
+      const meta = PLATE_META[p] || { color: '#94a3b8', h: 0.5, label: String(p) };
+      const ph = Math.round(maxH * meta.h);
+      const pw = p >= 15 ? 20 : (p >= 5 ? 16 : 13);
+      ctx.fillStyle = meta.color;
+      ctx.beginPath();
+      ctx.roundRect(x, cy - ph / 2, pw, ph, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = p === 5 || p === 15 ? '#0f1115' : '#ffffff';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta.label, x + pw / 2, cy);
+      x += pw + 3;
+      if (x > W - 30) break;
+    }
+  };
+
+  const renderCalc = () => {
+    const res = solvePlates(targetKg, barKg, equip);
+    drawCanvas(res.plates);
+    const statusEl = body.querySelector('#pc-status');
+    const chipsEl = body.querySelector('#pc-chips');
+    if (targetKg < barKg) {
+      statusEl.innerHTML = `<span class="err">Target (${fmt(targetKg)} kg) is lighter than the ${barKg} kg bar.</span>`;
+    } else if (!res.plates.length) {
+      statusEl.innerHTML = `Empty ${barKg} kg bar — no plates needed.`;
+    } else if (!res.exact) {
+      statusEl.innerHTML = `<span style="color:var(--pr);">Nearest achievable: <b>${fmt(res.achieved)} kg</b></span> · Per side: <b>${fmt(res.perSideLoaded)} kg</b> · Bar: ${barKg} kg`;
+    } else {
+      statusEl.innerHTML = `Loaded: <b>${fmt(res.achieved)} kg</b> · Per side: <b>${fmt(res.perSideLoaded)} kg</b> · Bar: ${barKg} kg`;
+    }
+
+    const counts = new Map();
+    for (const p of res.plates) counts.set(p, (counts.get(p) || 0) + 1);
+    chipsEl.innerHTML = [...counts.entries()].map(([p, cnt]) => {
+      const col = PLATE_META[p]?.color || '#94a3b8';
+      return `<span class="tag" style="border-color:${col};color:var(--text);"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:5px;"></span>${p} kg × ${cnt}</span>`;
+    }).join('');
+    const applyBtn = body.querySelector('#pc-apply-btn');
+    if (applyBtn) applyBtn.textContent = `Apply ${fmt(res.achieved)} kg to Set`;
+  };
+
+  body.querySelectorAll('#pc-equip-seg button').forEach((b) => {
+    b.addEventListener('click', () => {
+      equip = b.dataset.eq;
+      barKg = equip === 'dumbbell' ? 5 : 20;
+      if (targetKg < barKg) targetKg = barKg;
+      body.querySelectorAll('#pc-equip-seg button').forEach((x) => x.classList.toggle('active', x === b));
+      body.querySelector('#pc-bar-seg').classList.toggle('hidden', equip === 'dumbbell');
+      body.querySelector('#pc-weight-input').value = fmt(targetKg);
+      renderCalc();
+    });
+  });
+
+  body.querySelectorAll('#pc-bar-seg button').forEach((b) => {
+    b.addEventListener('click', () => {
+      barKg = Number(b.dataset.bar);
+      body.querySelectorAll('#pc-bar-seg button').forEach((x) => x.classList.toggle('active', x === b));
+      renderCalc();
+    });
+  });
+
+  body.querySelector('#pc-weight-input').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (!Number.isNaN(v) && v >= 0) {
+      targetKg = v;
+      renderCalc();
+    }
+  });
+
+  body.querySelectorAll('[data-step]').forEach((b) => {
+    b.addEventListener('click', () => {
+      targetKg = Math.max(0, Math.round((targetKg + Number(b.dataset.step)) * 100) / 100);
+      body.querySelector('#pc-weight-input').value = fmt(targetKg);
+      renderCalc();
+    });
+  });
+
+  body.querySelector('#pc-apply-btn')?.addEventListener('click', () => {
+    const res = solvePlates(targetKg, barKg, equip);
+    close();
+    if (onApply) onApply(res.achieved);
+  });
+
+  renderCalc();
+}
+
 // ---------------------------------------------------------------- PROGRAM SPLIT BUILDER VIEW
 let selectedProgramDayIdx = 0;
+const programSelectedDayById = {};
+
+function trainingModeProgramNoteSuffix() {
+  const m = TrainingModeClient.normalize(S.trainingMode);
+  if (m === 'CUT') return ' • Cut focus: protect top-set weight, trim back-off sets if fatigued';
+  if (m === 'BULK') return ' • Bulk focus: push progressive overload on top sets';
+  return '';
+}
 
 function renderProgramView() {
   const progs = S.programs || [];
@@ -1339,6 +2050,7 @@ function renderProgramView() {
     emptyEl.classList.remove('hidden');
     contentEl.classList.add('hidden');
     $('#program-active-name').textContent = 'No Programs';
+    $('#program-sub').textContent = 'Custom training split builder. Add days, assign exercises, and set target sets & reps.';
     return;
   }
 
@@ -1348,7 +2060,21 @@ function renderProgramView() {
   $('#program-active-name').textContent = activeProg.programName || 'Custom Program';
 
   const days = activeProg.days || [];
-  selectedProgramDayIdx = Math.max(0, Math.min(selectedProgramDayIdx, Math.max(0, days.length - 1)));
+  const totalExercisesInProg = days.reduce((sum, d) => sum + (d.exercises || []).length, 0);
+  const modeMeta = TrainingModeClient.meta(S.trainingMode);
+  $('#program-sub').innerHTML = `${days.length} day${days.length === 1 ? '' : 's'} · ${totalExercisesInProg} exercise${totalExercisesInProg === 1 ? '' : 's'} · <button type="button" class="mode-pill ${modeMeta.cssClass} compact-mode-pill" title="Switch Training Phase">${esc(modeMeta.shortLabel)} mode</button>`;
+  $('#program-sub').querySelector('.compact-mode-pill')?.addEventListener('click', openModePickerModal);
+
+  const nextScheduledIdx = (days.length > 0 && Number.isInteger(activeProg.lastLoadedDayIndex) && activeProg.lastLoadedDayIndex >= 0 && activeProg.lastLoadedDayIndex < days.length)
+    ? (activeProg.lastLoadedDayIndex + 1) % days.length
+    : (days.length > 0 ? 0 : -1);
+
+  if (programSelectedDayById[activeProg.id] !== undefined && programSelectedDayById[activeProg.id] < days.length) {
+    selectedProgramDayIdx = programSelectedDayById[activeProg.id];
+  } else {
+    selectedProgramDayIdx = Math.max(0, nextScheduledIdx);
+    programSelectedDayById[activeProg.id] = selectedProgramDayIdx;
+  }
   const activeDay = days[selectedProgramDayIdx] || null;
 
   // Render days tabs
@@ -1356,9 +2082,11 @@ function renderProgramView() {
   const daysRow = $('#program-days-row');
   daysRow.innerHTML = days.map((d, idx) => {
     const isActive = idx === selectedProgramDayIdx;
+    const isNext = idx === nextScheduledIdx && Number(activeProg.lastLoadedDayIndex) >= 0;
     return `
       <div class="day-tab ${isActive ? 'active' : ''}" data-day-idx="${idx}">
         <span>${esc(d.dayName || `Day ${idx + 1}`)}</span>
+        ${isNext ? '<span class="next-badge">NEXT</span>' : ''}
         <span class="count-badge">${(d.exercises || []).length}</span>
       </div>
     `;
@@ -1367,6 +2095,7 @@ function renderProgramView() {
   daysRow.querySelectorAll('.day-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       selectedProgramDayIdx = Number(tab.dataset.dayIdx);
+      programSelectedDayById[activeProg.id] = selectedProgramDayIdx;
       renderProgramView();
     });
   });
@@ -1508,9 +2237,10 @@ function bindProgramViewEvents(activeProg, activeDay) {
   // Start Workout / Load in Logger
   $('#program-start-workout-btn').onclick = () => {
     if (!activeDay || !activeDay.exercises?.length) return;
+    const baseNote = activeDay.focus ? `Focus: ${activeDay.focus}` : `Loaded from ${activeProg.programName || 'Program'}`;
     const plan = {
       title: activeDay.dayName,
-      notes: activeDay.focus ? `Focus: ${activeDay.focus}` : `Loaded from ${activeProg.programName || 'Program'}`,
+      notes: baseNote + trainingModeProgramNoteSuffix(),
       exercises: activeDay.exercises.map((item) => ({
         exerciseName: item.exerciseName,
         category: item.category,
@@ -1521,6 +2251,9 @@ function bindProgramViewEvents(activeProg, activeDay) {
         })),
       })),
     };
+    const updatedProg = { ...activeProg, lastLoadedDayIndex: selectedProgramDayIdx };
+    programSelectedDayById[activeProg.id] = (selectedProgramDayIdx + 1) % Math.max(1, days.length);
+    window.api.saveProgram(updatedProg).then((st) => setState(st)).catch(() => {});
     showView('log', plan);
   };
 }
@@ -1750,29 +2483,56 @@ async function openAddExerciseToDayDialog() {
   let targetReps = 8;
 
   const renderPicker = () => {
-    const q = ($('#m-ex-search') ? $('#m-ex-search').value : '').toLowerCase().trim();
-    const filtered = allEx.filter((e) => {
+    const currProg = (S.programs || []).find((p) => p.id === activeProgId);
+    const currDay = currProg?.days?.[selectedProgramDayIdx];
+    const inDaySet = new Set((currDay?.exercises || []).map((e) => e.exerciseName.toLowerCase()));
+    const qRaw = ($('#m-ex-search') ? $('#m-ex-search').value : '').trim();
+    const q = qRaw.toLowerCase();
+    const allCurrentEx = S.exercises || [];
+    const filtered = allCurrentEx.filter((e) => {
       const matchCat = chosenCategory === 'All' || (e.category || 'Other').toLowerCase() === chosenCategory.toLowerCase();
-      const matchQ = !q || e.name.toLowerCase().includes(q);
+      const matchQ = !q || e.name.toLowerCase().includes(q) || (e.category || '').toLowerCase().includes(q);
       return matchCat && matchQ;
     });
+    const hasExact = q && allCurrentEx.some((e) => e.name.toLowerCase() === q);
 
     const catChips = categories.map((c) => `
       <button class="chip ${c === chosenCategory ? 'active' : ''}" style="${c === chosenCategory ? 'background:var(--accent);color:#140d07;font-weight:700;' : ''}">${esc(c)}</button>
     `).join('');
 
-    const rows = filtered.map((e) => `
-      <div class="bw-entry-row picker-item" data-name="${esc(e.name)}" style="padding:8px 12px;margin-bottom:6px;cursor:pointer;">
-        <div>
-          <span style="font-weight:700;color:var(--text);">${esc(e.name)}</span>
-          <span class="tag" style="margin-left:6px;">${esc(e.category || 'Other')}</span>
-          ${e.bodyweight ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
+    const createRow = (qRaw && !hasExact) ? `
+      <div class="card" style="padding:10px 12px;margin-bottom:8px;border-color:rgba(255,122,69,0.45);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:700;">Create &amp; Add "${esc(qRaw)}"</div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+              <select id="m-inline-cat" style="padding:4px 8px;font-size:12px;">
+                ${['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Other'].map((c) => `<option value="${c}" ${c === chosenCategory ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+              <label class="check small" style="margin:0;"><input type="checkbox" id="m-inline-bw" /> Bodyweight</label>
+            </div>
+          </div>
+          <button type="button" class="primary compact" id="m-inline-create-btn">+ Create &amp; Add</button>
         </div>
-        <button class="primary compact">+ Add</button>
       </div>
-    `).join('');
+    ` : '';
 
-    return { catChips, rows };
+    const rows = filtered.map((e) => {
+      const added = inDaySet.has(e.name.toLowerCase());
+      return `
+        <div class="bw-entry-row picker-item ${added ? 'picker-added' : ''}" data-name="${esc(e.name)}" style="padding:8px 12px;margin-bottom:6px;cursor:pointer;${added ? 'border-color:rgba(76,195,138,0.5);' : ''}">
+          <div>
+            <span style="font-weight:700;color:var(--text);">${esc(e.name)}</span>
+            <span class="tag" style="margin-left:6px;">${esc(e.category || 'Other')}</span>
+            ${e.bodyweight ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
+            ${added ? '<span class="tag" style="color:var(--up);border-color:rgba(76,195,138,0.45);margin-left:4px;">✓ Added</span>' : ''}
+          </div>
+          <button class="${added ? 'ghost' : 'primary'} compact">+ Add</button>
+        </div>
+      `;
+    }).join('');
+
+    return { catChips, rows: createRow + rows, qRaw };
   };
 
   const activeProgId = activeProg.id;
@@ -1803,7 +2563,7 @@ async function openAddExerciseToDayDialog() {
   setTimeout(() => { const s = $('#m-ex-search'); if (s) s.focus(); }, 50);
 
   const updateList = () => {
-    const { catChips, rows } = renderPicker();
+    const { catChips, rows, qRaw } = renderPicker();
     $('#m-cat-chips').innerHTML = catChips;
     $('#m-picker-list').innerHTML = rows || '<div class="muted small" style="padding:16px;text-align:center;">No exercises match search.</div>';
 
@@ -1813,6 +2573,27 @@ async function openAddExerciseToDayDialog() {
         updateList();
       };
     });
+
+    const inlineBtn = $('#m-inline-create-btn');
+    if (inlineBtn) {
+      inlineBtn.onclick = async () => {
+        const cat = $('#m-inline-cat')?.value || 'Other';
+        const bw = !!$('#m-inline-bw')?.checked;
+        await busy(async () => {
+          const st = await window.api.addExercise({ name: qRaw, category: cat, bodyweight: bw, description: '' });
+          setState(st);
+          const currProg = (S.programs || []).find((p) => p.id === activeProgId);
+          const currDay = currProg?.days?.[selectedProgramDayIdx];
+          if (currProg && currDay) {
+            currDay.exercises = currDay.exercises || [];
+            currDay.exercises.push({ exerciseName: qRaw, category: cat, targetSets, targetReps });
+            await saveCurrentProgramDays(currProg, currProg.days);
+          }
+          toast(`Created & added ${qRaw} (${targetSets}×${targetReps})`, 'success');
+          updateList();
+        });
+      };
+    }
 
     $$('.picker-item', m).forEach((row) => {
       row.onclick = async () => {
@@ -1829,6 +2610,7 @@ async function openAddExerciseToDayDialog() {
         });
         await saveCurrentProgramDays(currProg, currProg.days);
         toast(`Added ${exName} (${targetSets}×${targetReps})`, 'success');
+        updateList();
       };
     });
   };
@@ -1853,6 +2635,8 @@ async function openLoadProgramDayDialog() {
     for (let i = 0; i < (p.days || []).length; i++) {
       const d = p.days[i];
       daysOptions.push({
+        prog: p,
+        dayIdx: i,
         progName: p.programName,
         dayName: d.dayName,
         focus: d.focus,
@@ -1887,9 +2671,10 @@ async function openLoadProgramDayDialog() {
       close();
       const idx = Number(item.dataset.idx);
       const opt = daysOptions[idx];
+      const baseNote = opt.day.focus ? `Focus: ${opt.day.focus}` : `Loaded from ${opt.progName}`;
       const plan = {
         title: opt.day.dayName,
-        notes: opt.day.focus ? `Focus: ${opt.day.focus}` : `Loaded from ${opt.progName}`,
+        notes: baseNote + trainingModeProgramNoteSuffix(),
         exercises: (opt.day.exercises || []).map((e) => ({
           exerciseName: e.exerciseName,
           category: e.category,
@@ -1900,6 +2685,11 @@ async function openLoadProgramDayDialog() {
           })),
         })),
       };
+      if (opt.prog) {
+        const updatedProg = { ...opt.prog, lastLoadedDayIndex: opt.dayIdx };
+        programSelectedDayById[opt.prog.id] = (opt.dayIdx + 1) % Math.max(1, (opt.prog.days || []).length);
+        window.api.saveProgram(updatedProg).then((st) => setState(st)).catch(() => {});
+      }
       loadPlanIntoLogger(plan);
     };
   });
@@ -1917,153 +2707,35 @@ function evaluateGoalDesktop(goal) {
   const mode = TrainingModeClient.normalize(S.trainingMode);
   const name = goal.exerciseName || goal.exercise;
   const bw = isBW(name);
+  const info = exInfo(name);
   const sessions = sessionsFor(name);
-  const nowMs = sessions.length ? Math.max(...sessions.map((s) => s.t), Date.now()) : Date.now();
-  const ninetyDaysMs = 90 * 86400000;
-  let recentSessions = sessions.filter((s) => (nowMs - s.t) >= 0 && (nowMs - s.t) <= ninetyDaysMs).slice(-4);
-  if (!recentSessions.length && sessions.length) recentSessions = sessions.slice(-1);
-
-  const createdIso = goal.createdDate ? toSortableIso(goal.createdDate) : '';
-  const sessionsSinceStart = createdIso
-    ? sessions.filter((s) => toSortableIso(s.date) >= createdIso)
-    : [];
-
-  // Anchor to sessions logged since goal start, or manual starting baseline, or recent sessions
-  const activeSessions = sessionsSinceStart.length
-    ? sessionsSinceStart
-    : (goal.baselineE1rmKg > 0 ? [] : recentSessions);
-
-  const recentBestE1rm = recentSessions.reduce((m, s) => (s.e1rm && s.e1rm > m ? s.e1rm : m), 0);
-  const activeBestE1rm = activeSessions.reduce((m, s) => (s.e1rm && s.e1rm > m ? s.e1rm : m), 0);
-  const latestActive = activeSessions[activeSessions.length - 1] || sessions[sessions.length - 1] || null;
-  const latestE1rm = latestActive?.e1rm || recentBestE1rm;
-
-  const currentE1rm = sessionsSinceStart.length
-    ? Math.max(activeBestE1rm, goal.baselineE1rmKg || 0)
-    : (goal.baselineE1rmKg > 0 ? goal.baselineE1rmKg : recentBestE1rm);
-
   const bwKg = BodyWeightUtils.weightOn(today());
-  const currentRelBw = bwKg > 0 && currentE1rm > 0 ? Math.round((currentE1rm / bwKg) * 100) / 100 : 0;
-  const peakAllE1rm = Math.max(recentBestE1rm, goal.baselineE1rmKg || 0, currentE1rm);
-  const retentionPct = peakAllE1rm > 0 && latestE1rm > 0
-    ? Math.min(115, Math.round((latestE1rm / peakAllE1rm) * 100))
-    : 100;
 
-  let targetE1rm;
-  if (goal.goalType === 'SETS_REPS') {
-    targetE1rm = round(BodyWeightUtils.calculateE1rm(name, today(), goal.targetWeightKg || 0, Math.max(1, goal.targetReps || 8)));
-  } else if (goal.goalType === 'RELATIVE_BW') {
-    targetE1rm = round((Number(goal.targetRelativeBw) || 1.25) * bwKg);
-  } else {
-    targetE1rm = round(goal.targetE1rmKg || 0);
-  }
-
-  let isAchieved = !!goal.achievedDate;
-  if (!isAchieved && activeSessions.length) {
-    if (goal.goalType === 'SETS_REPS') {
-      const tw = goal.targetWeightKg || 0;
-      const tr = goal.targetReps || 8;
-      const ts = goal.targetSets || 3;
-      const hitSetsReps = activeSessions.some((sess) =>
-        sess.sets.filter((s) => (s.reps || 0) >= tr && Number(s.weight || 0) >= tw - 0.01).length >= ts
-      );
-      isAchieved = hitSetsReps || (targetE1rm > 0 && activeBestE1rm >= targetE1rm + 2.5);
-    } else if (goal.goalType === 'RELATIVE_BW') {
-      const tgtRel = Number(goal.targetRelativeBw) || 1.25;
-      isAchieved = activeSessions.some((s) => (s.rel || 0) >= tgtRel - 0.004) || (targetE1rm > 0 && activeBestE1rm >= targetE1rm - 0.05);
-    } else {
-      isAchieved = targetE1rm > 0 && activeBestE1rm >= targetE1rm - 0.05;
-    }
-  }
-
-  const rawRatio = targetE1rm > 0 ? Math.round((currentE1rm / targetE1rm) * 100) : 0;
-  const progressPct = isAchieved ? 100 : Math.max(0, Math.min(99, rawRatio));
-
-  const targetHeadline = goal.goalType === 'SETS_REPS'
-    ? `${goal.targetSets || 3} × ${goal.targetReps || 8} @ ${bw ? (goal.targetWeightKg === 0 ? 'BW' : `BW+${fmt(goal.targetWeightKg)}kg`) : `${fmt(goal.targetWeightKg)}kg`}`
-    : (goal.goalType === 'RELATIVE_BW'
-      ? `${(Number(goal.targetRelativeBw) || 1.25).toFixed(2)}× BW (${fmt(targetE1rm)}kg)`
-      : `${fmt(targetE1rm)} kg 1RM`);
-
-  let statusLabel;
-  let statusColor;
-  if (isAchieved) {
-    statusLabel = 'Achieved';
-    statusColor = 'var(--pr)';
-  } else if (mode === 'CUT') {
-    if (retentionPct >= TrainingModeClient.CUT_RETENTION_FLOOR_PCT) {
-      statusLabel = 'Strength retained';
-      statusColor = '#60a5fa';
-    } else {
-      statusLabel = 'Retention watch';
-      statusColor = 'var(--accent-2)';
-    }
-  } else if (progressPct >= 80) {
-    statusLabel = 'On track';
-    statusColor = 'var(--up)';
-  } else {
-    statusLabel = 'Building';
-    statusColor = '#60a5fa';
-  }
-
-  // Prescribe weights scaled to current working strength & training mode
-  const workingBaseE1rm = currentE1rm > 0 ? currentE1rm : Math.max(20, targetE1rm * 0.78);
-  const step = (exInfo(name).category === 'Arms' || name.toLowerCase().includes('raise') || workingBaseE1rm < 45) ? 1.25 : 2.5;
-  const calcLoadFor = (e1rmVal, repsCount) => {
-    const total = e1rmVal / (1 + repsCount / 30);
-    const ext = bw ? Math.max(0, total - bwKg) : total;
-    return bw && ext <= 0 ? 0 : Math.max(step, round(ext, step));
-  };
-
-  let nextSets = mode === 'CUT' ? 2 : (mode === 'BULK' ? 4 : 3);
-  let nextReps = mode === 'CUT' ? 5 : 5;
-  const targetFactor = mode === 'CUT' ? 0.94 : (mode === 'BULK' ? 0.98 : 0.96);
-  let nextWeight = calcLoadFor(workingBaseE1rm * targetFactor, nextReps);
-  if (goal.goalType === 'SETS_REPS') {
-    nextSets = goal.targetSets || (mode === 'CUT' ? 2 : 3);
-    nextReps = goal.targetReps || 8;
-    const wCap = goal.targetWeightKg > 0 ? goal.targetWeightKg : 9999;
-    nextWeight = Math.min(wCap, calcLoadFor(workingBaseE1rm, nextReps));
-  }
-  const nextSessionSummary = `${nextSets} × ${nextReps} @ ${bw && nextWeight === 0 ? 'BW' : `${bw ? 'BW+' : ''}${fmt(nextWeight)}kg`}`;
-
-  const phases = [0.25, 0.5, 0.75, 1.0].map((frac, idx) => {
-    const titles = mode === 'CUT'
-      ? ['Block 1: Anchor Top Sets', 'Block 2: Hold Bar Speed', 'Block 3: Peak Retention', 'Block 4: Target Standard']
-      : ['Phase 1: Accumulation', 'Phase 2: Strength Transition', 'Phase 3: Heavy Overload', 'Phase 4: Goal Attempt'];
-    const phaseReps = idx < 3 ? [8, 6, 4][idx] : (goal.goalType === 'SETS_REPS' ? nextReps : 3);
-    const phaseSets = idx === 3 && goal.goalType === 'SETS_REPS' ? nextSets : (mode === 'CUT' ? 2 : 3);
-    const span = Math.max(2.5, targetE1rm - workingBaseE1rm);
-    const phaseE1rm = workingBaseE1rm + span * frac;
-    const phaseW = (idx === 3 && goal.goalType === 'SETS_REPS' && goal.targetWeightKg > 0)
-      ? goal.targetWeightKg
-      : calcLoadFor(phaseE1rm, phaseReps);
-    return {
-      title: titles[idx],
-      prescription: idx === 3 ? targetHeadline : `${phaseSets} × ${phaseReps} @ ${bw && phaseW === 0 ? 'BW' : `${bw ? 'BW+' : ''}${fmt(phaseW)}kg`}`,
-    };
+  const ge = GoalEngine.evaluateGoal({
+    goal: { ...goal, exerciseName: name },
+    sessions,
+    allSets: S.sets || [],
+    category: info.category || 'Other',
+    isBodyweight: bw,
+    bodyWeightKg: bwKg,
+    trainingMode: mode,
+    todayIso: today(),
   });
 
   return {
-    goal,
-    mode,
+    ...ge,
     name,
     bw,
-    category: exInfo(name).category || 'Other',
-    bestE1rm: round(currentE1rm),
-    currentRelBw,
-    retentionPct,
-    targetE1rm,
-    targetHeadline,
-    progressPct,
-    isAchieved,
-    statusLabel,
-    statusColor,
-    nextSets,
-    nextReps,
-    nextWeight,
-    nextSessionSummary,
-    phases,
+    category: info.category || 'Other',
+    bestE1rm: ge.currentBestE1rmKg,
+    targetE1rm: ge.targetE1rmKg,
+    targetHeadline: ge.targetSummary,
+    isAchieved: ge.achieved,
+    phases: ge.roadmapPhases.map((p) => ({
+      title: `Phase ${p.phase}: ${p.title} (${p.weeks})`,
+      prescription: `${p.repScheme} → ${fmt(p.targetE1rmKg)} kg`,
+      cue: p.cue,
+    })),
   };
 }
 
@@ -2088,18 +2760,43 @@ function renderGoals() {
   const bannerHtml = mode === 'MAINGAIN' ? '' : `
     <div class="mode-banner ${mode === 'CUT' ? 'mode-cut' : 'mode-bulk'}">
       ${mode === 'CUT'
-        ? '<b>Cut phase lens:</b> Holding ≥95% E1RM counts as <i>Strength retained</i>. Relative (× BW) goals automatically scale kg targets as your body weight drops.'
+        ? '<b>Cut phase lens:</b> Holding ≥95% E1RM counts as <i>Holding</i>. Relative (× BW) goals automatically scale kg targets as your body weight drops.'
         : '<b>Bulk phase lens:</b> Surplus phase active — pushing progressive overload and peak E1RM PR milestones.'}
     </div>
   `;
 
   const host = $('#goals-list');
   if (!filtered.length) {
-    host.innerHTML = `${bannerHtml}
-      <div class="empty">
-        ${allGoals.length ? 'No goals match this filter.' : 'No strength goals set yet. Click <b>+ New goal</b> above to set a 1RM, Relative ×BW, or Sets × Reps target.'}
+    if (allGoals.length) {
+      host.innerHTML = `${bannerHtml}<div class="empty">No goals match this filter.</div>`;
+      return;
+    }
+    const quickLifts = ['Bench Press', 'Squat', 'Deadlift', 'Overhead Press', 'Pull Ups', 'Dips'];
+    const quickCards = quickLifts.map((exName) => {
+      const sess = sessionsFor(exName);
+      const best = sess.reduce((m, s) => Math.max(m, s.e1rm || 0), 0);
+      const suggestedTarget = best > 0 ? round(best * 1.075, 2.5) : null;
+      return `
+        <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-weight:700;">${esc(exName)}</div>
+            <div class="muted small">${best > 0 ? `Best: ${fmt(best)} kg → Target ${fmt(suggestedTarget)} kg (+7.5%)` : 'No history yet — set a starter goal'}</div>
+          </div>
+          <button type="button" class="primary compact quick-start-goal-btn" data-ex="${esc(exName)}">+ Set Goal</button>
+        </div>
+      `;
+    }).join('');
+    host.innerHTML = `
+      ${bannerHtml}
+      <div class="card" style="margin-bottom:12px;">
+        <div style="font-weight:700;margin-bottom:4px;">Quick-Start Strength Goals</div>
+        <div class="muted small" style="margin-bottom:12px;">Pick a foundational lift below or click <b>+ New goal</b> above for any exercise.</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">${quickCards}</div>
       </div>
     `;
+    host.querySelectorAll('.quick-start-goal-btn').forEach((b) => {
+      b.onclick = () => openGoalModal(null, b.dataset.ex);
+    });
     return;
   }
 
@@ -2110,6 +2807,7 @@ function renderGoals() {
           <span>${esc(e.name)}</span>
           <span class="tag">${esc(e.category)}</span>
           ${e.bw ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
+          <span class="tag">${esc(e.strengthTier)}</span>
         </div>
         <div class="goal-card-target">${esc(e.targetHeadline)}</div>
       </div>
@@ -2119,6 +2817,7 @@ function renderGoals() {
           <span class="goal-pill ${e.isAchieved ? 'achieved' : (e.goal.enabled === false ? 'paused' : '')}" style="${!e.isAchieved && e.goal.enabled !== false ? `color:${e.statusColor};border-color:${e.statusColor};` : ''}">
             ${e.goal.enabled === false ? 'Paused' : esc(e.statusLabel)}
           </span>
+          ${e.estimatedTargetDate ? `<span class="muted small" style="margin-left:8px;">ETA: ${esc(e.estimatedTargetDate)}</span>` : ''}
         </div>
         <div class="muted small font-bold">
           ${e.goal.goalType === 'RELATIVE_BW' && e.currentRelBw > 0
@@ -2134,7 +2833,7 @@ function renderGoals() {
       </div>
 
       <div class="goal-card-foot">
-        <div class="goal-next-summary">${e.isAchieved ? 'Goal reached' : `Next: ${esc(e.nextSessionSummary)}`}</div>
+        <div class="goal-next-summary">${e.isAchieved ? 'Goal reached' : `Next (${esc(e.methodology)}): ${esc(e.nextSessionSummary)}`}</div>
         <div class="goal-actions-group">
           ${!e.isAchieved ? `<button class="primary compact train-goal-btn" data-id="${e.goal.id}">Train</button>` : ''}
           <button class="ghost compact toggle-goal-expand">Details ▾</button>
@@ -2142,15 +2841,24 @@ function renderGoals() {
       </div>
 
       <div class="goal-expanded-body hidden">
-        <div class="small font-bold muted">Prescribed working sets (${esc(TrainingModeClient.meta(mode).shortLabel)})</div>
-        <div style="font-size:13px;color:var(--text);">${e.nextSets} sets × ${e.nextReps} reps @ ${e.bw && e.nextWeight === 0 ? 'BW' : `${fmt(e.nextWeight)}kg`}</div>
+        <div class="small font-bold muted">${esc(e.methodology)} — Next Session Sets</div>
+        <div class="muted small" style="margin-bottom:6px;">${esc(e.nextSessionFocusCue)}</div>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">
+          ${e.nextSessionSets.map((ps) => `
+            <div style="display:flex;justify-content:space-between;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;">
+              <span><b>Set ${ps.setNo}</b> · ${esc(ps.role)}</span>
+              <span><b>${ps.reps} reps @ ${e.bw && ps.weightKg <= 0 ? 'BW' : `${fmt(ps.weightKg)}kg`}</b> <span class="muted">(RPE ${esc(ps.rpe)})</span></span>
+            </div>
+          `).join('')}
+        </div>
 
-        <div class="small font-bold muted" style="margin-top:6px;">Milestones</div>
+        <div class="small font-bold muted" style="margin-top:6px;">4-Phase Roadmap</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:6px;">
           ${e.phases.map((p) => `
             <div style="background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:11.5px;">
               <div style="font-weight:700;color:var(--text);">${esc(p.title)}</div>
               <div style="color:var(--accent);">${esc(p.prescription)}</div>
+              <div class="muted" style="font-size:11px;margin-top:2px;">${esc(p.cue)}</div>
             </div>
           `).join('')}
         </div>
@@ -2198,13 +2906,13 @@ function bindGoalEvents(evals) {
       if (!ev) return;
       const plan = {
         title: `${ev.name} Goal Session`,
-        notes: `Target: ${ev.targetHeadline}`,
+        notes: `Target: ${ev.targetHeadline} • ${ev.methodology}`,
         exercises: [{
           exerciseName: ev.name,
           category: ev.category,
-          prescribedSets: Array.from({ length: ev.nextSets }, () => ({
-            weight: ev.nextWeight || '',
-            reps: ev.nextReps || 8,
+          prescribedSets: (ev.nextSessionSets || []).map((ps) => ({
+            weight: ps.weightKg ?? '',
+            reps: ps.reps || 8,
             notes: '',
           })),
         }],
@@ -2251,7 +2959,7 @@ function initGoalsModule() {
   $('#progress-open-goals').addEventListener('click', () => showView('goals'));
 }
 
-async function openGoalModal(existingGoal = null) {
+async function openGoalModal(existingGoal = null, prefillExName = null) {
   const activePhase = TrainingModeClient.normalize(S.trainingMode);
   const exercises = S.exercises || [];
   const exNames = exercises.map((e) => e.name).sort();
@@ -2259,7 +2967,7 @@ async function openGoalModal(existingGoal = null) {
   const initModeType = existingGoal?.goalType === 'SETS_REPS'
     ? 'SETS_REPS'
     : (existingGoal?.goalType === 'RELATIVE_BW' ? 'RELATIVE_BW' : 'E1RM');
-  const defaultEx = existingGoal?.exerciseName || exNames[0] || 'Bench Press';
+  const defaultEx = existingGoal?.exerciseName || prefillExName || exNames[0] || 'Bench Press';
   const currBwKg = BodyWeightUtils.weightOn(today());
 
   const recentBaselineFor = (exName) => {
@@ -2313,6 +3021,7 @@ async function openGoalModal(existingGoal = null) {
         <label>Target 1-Rep Max (kg)
           <input type="number" step="0.5" id="m-goal-1rm" value="${existingGoal?.targetE1rmKg || (initCurrE ? round(initCurrE * initMult, 2.5) : 100)}" />
         </label>
+        <div id="m-presets-1rm" class="chips" style="margin-top:8px;"></div>
       </div>
 
       <div id="m-mode-rel" style="display:${initModeType === 'RELATIVE_BW' ? 'block' : 'none'};">
@@ -2320,13 +3029,19 @@ async function openGoalModal(existingGoal = null) {
           <input type="number" step="0.05" min="0.2" max="5" id="m-goal-rel-bw" value="${Number(initRel).toFixed(2)}" />
         </label>
         <div class="muted small" style="margin-top:4px;">Scales automatically with your logged body weight (currently ${f1(currBwKg)} kg → ~<b id="m-goal-rel-kg">${round(initRel * currBwKg, 0.5)} kg</b>).</div>
+        <div id="m-presets-rel" class="chips" style="margin-top:8px;"></div>
       </div>
 
-      <div id="m-mode-sets-reps" style="display:${initModeType === 'SETS_REPS' ? 'grid' : 'none'};grid-template-columns:1fr 1fr 1.4fr;gap:10px;">
-        <label>Target Sets<input type="number" id="m-goal-sets" value="${existingGoal?.targetSets || (activePhase === 'CUT' ? 2 : 3)}" min="1" max="15" /></label>
-        <label>Target Reps<input type="number" id="m-goal-reps" value="${existingGoal?.targetReps || (activePhase === 'CUT' ? 5 : 8)}" min="1" max="50" /></label>
-        <label>Target Weight (kg)<input type="number" step="0.5" id="m-goal-weight" value="${existingGoal?.targetWeightKg || (initCurrW ? round(initCurrW + (activePhase === 'CUT' ? 0 : 5), 2.5) : 80)}" /></label>
+      <div id="m-mode-sets-reps" style="display:${initModeType === 'SETS_REPS' ? 'block' : 'none'};">
+        <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;">
+          <label>Target Sets<input type="number" id="m-goal-sets" value="${existingGoal?.targetSets || (activePhase === 'CUT' ? 2 : 3)}" min="1" max="15" /></label>
+          <label>Target Reps<input type="number" id="m-goal-reps" value="${existingGoal?.targetReps || (activePhase === 'CUT' ? 5 : 8)}" min="1" max="50" /></label>
+          <label>Target Weight (kg)<input type="number" step="0.5" id="m-goal-weight" value="${existingGoal?.targetWeightKg || (initCurrW ? round(initCurrW + (activePhase === 'CUT' ? 0 : 5), 2.5) : 80)}" /></label>
+        </div>
+        <div id="m-presets-sr" class="chips" style="margin-top:8px;"></div>
       </div>
+
+      <div id="m-goal-projection" class="callout" style="margin-top:12px;"></div>
 
       <label style="margin-top:12px;">Notes / Focus (Optional)
         <input type="text" id="m-goal-notes" value="${esc(existingGoal?.notes || '')}" placeholder="e.g. Hold top-set bar speed during cut" />
@@ -2335,7 +3050,6 @@ async function openGoalModal(existingGoal = null) {
     okText: existingGoal ? 'Save Goal' : 'Create Goal',
   });
 
-  // Wire live interactive handlers inside the mounted modal
   const updateRecentHint = (rec) => {
     const el = $('#m-goal-recent-hint');
     if (el) {
@@ -2343,6 +3057,101 @@ async function openGoalModal(existingGoal = null) {
     }
   };
   updateRecentHint(initRec);
+
+  const updateProjection = () => {
+    const projEl = $('#m-goal-projection');
+    if (!projEl) return;
+    const modeVal = $('#m-goal-mode')?.value || 'E1RM';
+    const exName = ($('#m-goal-ex')?.value || defaultEx).trim();
+    const currE = Number($('#m-goal-curr-e1rm')?.value) || 0;
+    let targetE = 0;
+    if (modeVal === 'E1RM') {
+      targetE = Number($('#m-goal-1rm')?.value) || 0;
+    } else if (modeVal === 'RELATIVE_BW') {
+      const m = Number($('#m-goal-rel-bw')?.value) || 0;
+      targetE = round(m * currBwKg, 0.5);
+      const lbl = $('#m-goal-rel-kg');
+      if (lbl) lbl.textContent = `${targetE} kg`;
+    } else {
+      const ts = Math.max(1, Number($('#m-goal-sets')?.value) || 3);
+      const tr = Math.max(1, Number($('#m-goal-reps')?.value) || 8);
+      const tw = Number($('#m-goal-weight')?.value) || 0;
+      const singleE = BodyWeightUtils.calculateE1rm(exName, today(), tw, tr);
+      targetE = round(singleE * (1 + (ts - 1) * 0.012), 0.5);
+    }
+    const rel = currBwKg > 0 && targetE > 0 ? (targetE / currBwKg).toFixed(2) : '–';
+    const gain = currE > 0 && targetE > 0 ? round(targetE - currE, 0.5) : null;
+    projEl.innerHTML = `<b>Goal projection:</b> Est. target E1RM <b>${fmt(targetE)} kg</b> (${rel}× BW)${gain !== null ? ` · <span style="color:${gain >= 0 ? 'var(--up)' : 'var(--blue)'};">${gain >= 0 ? '+' : ''}${fmt(gain)} kg</span> vs starting strength` : ''}`;
+  };
+
+  const renderPresets = () => {
+    const currE = Number($('#m-goal-curr-e1rm')?.value) || 80;
+    const currRel = currBwKg > 0 ? currE / currBwKg : 1.0;
+
+    const e1rmPresets = activePhase === 'CUT'
+      ? [
+          { label: 'Hold PR 100%', val: round(currE, 2.5) },
+          { label: '95% Cut Floor', val: round(currE * 0.95, 2.5) },
+          { label: '+2.5 kg', val: round(currE + 2.5, 2.5) },
+          { label: '1.25× BW', val: round(currBwKg * 1.25, 2.5) },
+          { label: '1.5× BW', val: round(currBwKg * 1.5, 2.5) },
+        ]
+      : (activePhase === 'BULK'
+        ? [
+            { label: '+5% Block', val: round(currE * 1.05, 2.5) },
+            { label: '+10% Peak', val: round(currE * 1.10, 2.5) },
+            { label: '+15% Cycle', val: round(currE * 1.15, 2.5) },
+            { label: '1.5× BW', val: round(currBwKg * 1.5, 2.5) },
+            { label: '2.0× BW', val: round(currBwKg * 2.0, 2.5) },
+          ]
+        : [
+            { label: '+2.5 kg', val: round(currE + 2.5, 2.5) },
+            { label: '+5% Steady', val: round(currE * 1.05, 2.5) },
+            { label: '+7.5% Block', val: round(currE * 1.075, 2.5) },
+            { label: '1.25× BW', val: round(currBwKg * 1.25, 2.5) },
+            { label: '1.5× BW', val: round(currBwKg * 1.5, 2.5) },
+          ]);
+
+    const p1 = $('#m-presets-1rm');
+    if (p1) {
+      p1.innerHTML = e1rmPresets.map((p) => `<button type="button" class="chip" data-p1="${p.val}">${p.label} (${fmt(p.val)}k)</button>`).join('');
+      p1.querySelectorAll('[data-p1]').forEach((b) => {
+        b.onclick = () => { $('#m-goal-1rm').value = b.dataset.p1; updateProjection(); };
+      });
+    }
+
+    const relPresets = [
+      { label: '+0.05× BW', val: Math.round((currRel + 0.05) * 20) / 20 },
+      { label: '+0.10× BW', val: Math.round((currRel + 0.10) * 20) / 20 },
+      { label: '1.25× BW', val: 1.25 },
+      { label: '1.50× BW', val: 1.50 },
+      { label: '2.00× BW', val: 2.00 },
+    ];
+    const pr = $('#m-presets-rel');
+    if (pr) {
+      pr.innerHTML = relPresets.map((p) => `<button type="button" class="chip" data-pr="${p.val.toFixed(2)}">${p.label} (~${round(p.val * currBwKg, 0.5)}k)</button>`).join('');
+      pr.querySelectorAll('[data-pr]').forEach((b) => {
+        b.onclick = () => { $('#m-goal-rel-bw').value = b.dataset.pr; updateProjection(); };
+      });
+    }
+
+    const srPresets = activePhase === 'CUT'
+      ? [{ label: '3×5 Retain', s: 3, r: 5 }, { label: '2×8 Maintain', s: 2, r: 8 }, { label: '3×6 Heavy', s: 3, r: 6 }, { label: '2×10 Clean', s: 2, r: 10 }]
+      : (activePhase === 'BULK'
+        ? [{ label: '4×8 Hypertrophy', s: 4, r: 8 }, { label: '5×5 Strength', s: 5, r: 5 }, { label: '4×6 Power', s: 4, r: 6 }, { label: '3×10 Volume', s: 3, r: 10 }]
+        : [{ label: '3×8 Overload', s: 3, r: 8 }, { label: '5×5 Strength', s: 5, r: 5 }, { label: '3×10 Volume', s: 3, r: 10 }, { label: '4×6 Power', s: 4, r: 6 }]);
+    const ps = $('#m-presets-sr');
+    if (ps) {
+      ps.innerHTML = srPresets.map((p) => `<button type="button" class="chip" data-ps-s="${p.s}" data-ps-r="${p.r}">${p.label}</button>`).join('');
+      ps.querySelectorAll('[data-ps-s]').forEach((b) => {
+        b.onclick = () => {
+          $('#m-goal-sets').value = b.dataset.psS;
+          $('#m-goal-reps').value = b.dataset.psR;
+          updateProjection();
+        };
+      });
+    }
+  };
 
   const recalcCurrE1rm = () => {
     const exName = ($('#m-goal-ex')?.value || defaultEx).trim();
@@ -2352,20 +3161,22 @@ async function openGoalModal(existingGoal = null) {
     if (wStr !== '' && !Number.isNaN(w) && (w > 0 || isBW(exName))) {
       $('#m-goal-curr-e1rm').value = round(BodyWeightUtils.calculateE1rm(exName, today(), w, r));
     }
+    renderPresets();
+    updateProjection();
   };
 
   $('#m-goal-curr-w')?.addEventListener('input', recalcCurrE1rm);
   $('#m-goal-curr-r')?.addEventListener('input', recalcCurrE1rm);
-  $('#m-goal-rel-bw')?.addEventListener('input', (e) => {
-    const mult = Number(e.target.value) || 0;
-    const lbl = $('#m-goal-rel-kg');
-    if (lbl) lbl.textContent = `${round(mult * currBwKg, 0.5)} kg`;
+  $('#m-goal-curr-e1rm')?.addEventListener('input', () => { renderPresets(); updateProjection(); });
+  ['#m-goal-1rm', '#m-goal-rel-bw', '#m-goal-sets', '#m-goal-reps', '#m-goal-weight'].forEach((sel) => {
+    $(sel)?.addEventListener('input', updateProjection);
   });
   $('#m-goal-mode')?.addEventListener('change', (e) => {
     const v = e.target.value;
     $('#m-mode-1rm').style.display = v === 'E1RM' ? 'block' : 'none';
     $('#m-mode-rel').style.display = v === 'RELATIVE_BW' ? 'block' : 'none';
-    $('#m-mode-sets-reps').style.display = v === 'SETS_REPS' ? 'grid' : 'none';
+    $('#m-mode-sets-reps').style.display = v === 'SETS_REPS' ? 'block' : 'none';
+    updateProjection();
   });
 
   if (!existingGoal) {
@@ -2378,8 +3189,13 @@ async function openGoalModal(existingGoal = null) {
       $('#m-goal-curr-e1rm').value = rec.e1rm ? round(rec.e1rm) : '';
       if (rec.e1rm > 0) $('#m-goal-1rm').value = round(rec.e1rm * initMult, 2.5);
       if (rec.w > 0) $('#m-goal-weight').value = round(rec.w + (activePhase === 'CUT' ? 0 : 5), 2.5);
+      renderPresets();
+      updateProjection();
     });
   }
+
+  renderPresets();
+  updateProjection();
 
   const res = await pModal;
 
@@ -2422,6 +3238,7 @@ async function openGoalModal(existingGoal = null) {
       baselineWeightKg,
       baselineReps,
       baselineE1rmKg,
+      baselineBodyWeightKg: existingGoal?.baselineBodyWeightKg || round(currBwKg, 0.1),
       enabled: existingGoal ? existingGoal.enabled !== false : true,
       createdDate: existingGoal?.createdDate || fmtDdMonYyyy(today()),
       achievedDate: targetChanged ? null : (existingGoal?.achievedDate || null),
@@ -2435,34 +3252,77 @@ async function openGoalModal(existingGoal = null) {
   }
 }
 
-function openGoalProgressModal(g) {
+function openGoalProgressModal(g, liveSets = null, onAutoFill = null) {
   if (!g) return;
   const ev = evaluateGoalDesktop(g);
   const meta = TrainingModeClient.meta(ev.mode);
+  const bwKg = BodyWeightUtils.weightOn($('#log-date')?.value || today());
+  const live = GoalEngine.evaluateLiveSession(ev, liveSets || [], bwKg);
+
   const { body, close } = openCustomModal({
-    title: `${ev.name} • Live goal progress`,
+    title: `${ev.name} • Live goal coach`,
     large: true,
     cancelText: 'Close',
     html: `
       <div class="stats" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px;">
-        <div class="stat"><div class="lbl">Phase lens</div><div class="val" style="color:${meta.color};font-size:17px;">${esc(meta.shortLabel)}</div></div>
-        <div class="stat"><div class="lbl">Target</div><div class="val" style="color:var(--accent);font-size:16px;">${esc(ev.targetHeadline)}</div></div>
-        <div class="stat"><div class="lbl">${ev.mode === 'CUT' ? 'Retention' : 'Progress'}</div><div class="val" style="color:${esc(ev.statusColor)};font-size:17px;">${ev.mode === 'CUT' ? `${ev.retentionPct}% held` : `${ev.progressPct}%`}</div></div>
-        <div class="stat"><div class="lbl">Rel. strength</div><div class="val">${ev.currentRelBw > 0 ? `${ev.currentRelBw.toFixed(2)}× BW` : '–'}</div></div>
+        <div class="stat"><div class="lbl">Session Grade</div><div class="val" style="color:var(--pr);">${esc(live.sessionGrade)}</div><div class="sub muted small">${live.validSetsCount} working set${live.validSetsCount === 1 ? '' : 's'}</div></div>
+        <div class="stat"><div class="lbl">Live Best E1RM</div><div class="val" style="color:var(--accent);">${live.liveBestE1rmKg > 0 ? `${fmt(live.liveBestE1rmKg)} kg` : '–'}</div><div class="sub muted small">${esc(live.topSetStr)}</div></div>
+        <div class="stat"><div class="lbl">Goal Progress</div><div class="val" style="color:${esc(ev.statusColor)};">${live.updatedProgressPct}%</div><div class="sub muted small">Target: ${esc(ev.targetHeadline)}</div></div>
+        <div class="stat"><div class="lbl">Phase Lens</div><div class="val" style="color:${meta.color};font-size:16px;">${esc(meta.shortLabel)}</div><div class="sub muted small">${ev.currentRelBw > 0 ? `${ev.currentRelBw.toFixed(2)}× BW` : '–'}</div></div>
       </div>
+
+      <div class="callout" style="margin-bottom:12px;">
+        <div><b>${esc(live.headline)}</b></div>
+        <div class="muted small" style="margin-top:4px;">${esc(live.nextSetCallout)}</div>
+        ${live.bullets.map((b) => `<div class="muted small" style="margin-top:2px;">• ${esc(b)}</div>`).join('')}
+      </div>
+
       <div class="card" style="margin-bottom:12px;">
-        <div class="small font-bold muted" style="margin-bottom:6px;">Recommended today (${esc(meta.shortLabel)} phase)</div>
-        <div style="font-size:15px;font-weight:700;color:var(--text);">${esc(ev.nextSessionSummary)}</div>
-        <div class="muted small" style="margin-top:6px;">${ev.mode === 'CUT'
-          ? 'Keep top-set intensity sharp and stop 1–2 reps shy of failure to protect strength without extra fatigue.'
-          : (ev.mode === 'BULK'
-            ? 'Push top sets with controlled form and aim for progressive weight or rep overload.'
-            : 'Match or add 1 clean rep over your previous session while maintaining crisp bar speed.')}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div>
+            <div class="small font-bold muted">${esc(ev.methodology)} — Prescribed Sets</div>
+            <div class="muted small">${esc(ev.nextSessionFocusCue)}</div>
+          </div>
+          ${onAutoFill ? `<button type="button" id="m-gp-autofill" class="primary compact">Auto-fill sets</button>` : ''}
+        </div>
+        ${ev.warmupSets.length ? `<div class="muted small" style="margin-bottom:8px;">Warm-up: ${ev.warmupSets.map((w) => `${fmt(w.weightKg)}kg × ${w.reps}`).join(' → ')}</div>` : ''}
+        <table class="table">
+          <thead><tr><th>Set</th><th>Role</th><th>Target</th><th>RPE</th><th>Cue</th></tr></thead>
+          <tbody>
+            ${ev.nextSessionSets.map((ps) => `
+              <tr>
+                <td>${ps.setNo}</td>
+                <td><b>${esc(ps.role)}</b></td>
+                <td>${ps.reps} reps @ ${ev.bw && ps.weightKg <= 0 ? 'BW' : `${fmt(ps.weightKg)}kg`}</td>
+                <td>${esc(ps.rpe)}</td>
+                <td class="muted small">${esc(ps.note)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
       </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <div class="small font-bold muted" style="margin-bottom:8px;">Goal Rep-Equivalence Strip (1RM–12RM for ${fmt(ev.targetE1rmKg)} kg)</div>
+        <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;text-align:center;">
+          ${ev.repEquivalence.map((r) => `
+            <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 4px;">
+              <div class="muted small">${r.reps}RM</div>
+              <div style="font-weight:700;font-size:13px;">${esc(r.label)}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
       <div class="btn-row" style="justify-content:flex-end;">
-        <button type="button" id="m-gp-full" class="primary compact">View full goal history</button>
+        <button type="button" id="m-gp-full" class="ghost compact">Open full exercise report →</button>
       </div>
     `,
+  });
+
+  body.querySelector('#m-gp-autofill')?.addEventListener('click', () => {
+    close();
+    if (onAutoFill) onAutoFill(ev.nextSessionSets);
   });
   body.querySelector('#m-gp-full')?.addEventListener('click', () => {
     close();
@@ -2474,72 +3334,135 @@ function openExerciseGoalReportModal(goalId) {
   const g = (S.goals || []).find((x) => x.id === goalId);
   if (!g) return;
   const ev = evaluateGoalDesktop(g);
-  const reports = g.sessionReports || [];
+  const report = GoalEngine.generateExerciseReport(ev);
 
-  const historyRows = reports.map((r) => `
+  const historyRows = report.sessionHistory.slice(0, 20).map((r) => `
     <tr>
-      <td>${shortDate(r.date)}</td>
-      <td>${r.sessionTopWeight}kg × ${r.sessionTopReps}</td>
-      <td>${r.sessionBestE1rm}kg</td>
-      <td>${r.workingSetsCount}</td>
-      <td>${r.progressPct}%</td>
-      <td>${r.achievedGoal ? 'Achieved' : 'In progress'}</td>
+      <td>${shortDate(r.date)}${r.isMilestone ? ' <span class="badge-rel-pr">PR</span>' : ''}</td>
+      <td>${esc(r.topSet)}</td>
+      <td><b>${fmt(r.e1rmKg)} kg</b></td>
+      <td>${r.deltaKg !== null ? `<span class="delta ${r.deltaKg >= 0 ? 'up' : 'down'}">${r.deltaKg >= 0 ? '+' : ''}${fmt(r.deltaKg)} kg</span>` : '—'}</td>
+      <td class="muted small">${esc(r.coachNote)}</td>
     </tr>
   `).join('');
 
-  modal({
-    title: `Goal report: ${ev.name}`,
-    wide: true,
+  openCustomModal({
+    title: `Goal Report: ${ev.name}`,
+    large: true,
+    cancelText: 'Close',
     html: `
-      <div class="stats" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px;">
-        <div class="stat"><div class="lbl">Target</div><div class="val" style="color:var(--accent);font-size:17px;">${esc(ev.targetHeadline)}</div></div>
-        <div class="stat"><div class="lbl">${ev.mode === 'CUT' ? 'Rel. strength' : 'Current best'}</div><div class="val">${ev.mode === 'CUT' && ev.currentRelBw > 0 ? `${ev.currentRelBw.toFixed(2)}× BW` : `${ev.bestE1rm}kg`}</div></div>
-        <div class="stat"><div class="lbl">${ev.mode === 'CUT' ? 'Retention' : 'Progress'}</div><div class="val" style="color:${ev.isAchieved ? 'var(--pr)' : esc(ev.statusColor)}">${ev.mode === 'CUT' ? `${ev.retentionPct}% held` : `${ev.progressPct}%`}</div></div>
-        <div class="stat"><div class="lbl">Status</div><div class="val" style="font-size:16px;color:${esc(ev.statusColor)};">${esc(ev.statusLabel)}</div></div>
+      <div class="stats" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px;">
+        <div class="stat"><div class="lbl">Completion</div><div class="val" style="color:${ev.isAchieved ? 'var(--pr)' : esc(ev.statusColor)};">${ev.progressPct}%</div><div class="sub muted small">${esc(ev.statusLabel)}</div></div>
+        <div class="stat"><div class="lbl">Adherence</div><div class="val">${ev.adherenceScore}/100</div><div class="sub muted small">${fmt(ev.sessionsPerWeek)}/wk · ${esc(ev.strengthTier)}</div></div>
+        <div class="stat"><div class="lbl">${ev.mode === 'CUT' ? 'Cut Retention' : 'Gain vs Start'}</div><div class="val">${ev.mode === 'CUT' ? `${Math.round(ev.retentionPct)}%` : `${ev.gainSinceStartKg >= 0 ? '+' : ''}${fmt(ev.gainSinceStartKg)} kg`}</div><div class="sub muted small">Base: ${fmt(ev.baselineE1rmKg)} kg → ${fmt(ev.bestE1rm)} kg</div></div>
+        <div class="stat"><div class="lbl">Rel. Strength</div><div class="val">${ev.currentRelBw > 0 ? `${ev.currentRelBw.toFixed(2)}×` : '–'}</div><div class="sub muted small">Target: ${ev.targetRelBw.toFixed(2)}× BW</div></div>
       </div>
 
-      <div class="card" style="margin-bottom:14px;">
-        <div class="small font-bold muted" style="margin-bottom:6px;">Next session prescription</div>
-        <div style="font-size:14px;font-weight:700;color:var(--text);">${esc(ev.nextSessionSummary)}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+        <div class="card">
+          <div class="small font-bold muted" style="margin-bottom:6px;">Performance &amp; Body Weight Audit</div>
+          <ul class="summary-list" style="margin:0 0 8px 16px;">
+            ${report.keyStrengths.map((s) => `<li>${esc(s)}</li>`).join('')}
+          </ul>
+          <div class="muted small">${esc(report.volumeTrendSummary)}</div>
+          <div class="muted small" style="margin-top:4px;">${esc(report.bodyWeightImpactSummary)}</div>
+        </div>
+        <div class="card">
+          <div class="small font-bold muted" style="margin-bottom:6px;">Programming Adjustments (${esc(ev.methodology)})</div>
+          <ul class="summary-list" style="margin:0 0 8px 16px;">
+            ${report.bottlenecksAndFixes.map((b) => `<li>${esc(b)}</li>`).join('')}
+          </ul>
+          <div class="muted small">ETA: <b>${esc(ev.estimatedTargetDate || '—')}</b> · Next: <b>${esc(ev.nextSessionSummary)}</b></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <div class="small font-bold muted" style="margin-bottom:8px;">4-Phase Progression Roadmap</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+          ${ev.phases.map((p) => `
+            <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;font-size:11.5px;">
+              <div style="font-weight:700;">${esc(p.title)}</div>
+              <div style="color:var(--accent);margin:3px 0;">${esc(p.prescription)}</div>
+              <div class="muted">${esc(p.cue)}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+        <div class="card">
+          <div class="small font-bold muted" style="margin-bottom:8px;">1RM–12RM Rep-Equivalence Table</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;">
+            ${ev.repEquivalence.map((r) => `
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px;">
+                <div class="muted small">${r.reps}RM</div>
+                <div style="font-weight:700;">${esc(r.label)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <div class="card">
+          <div class="small font-bold muted" style="margin-bottom:8px;">Weak-Point Accessories (Last 4 Weeks)</div>
+          ${ev.accessories.map((a) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
+              <div><b>${esc(a.name)}</b><div class="muted small">${esc(a.reason)}</div></div>
+              <span class="tag" style="color:${a.status === 'Active transfer' ? 'var(--up)' : (a.status === 'Missing' ? 'var(--accent)' : 'var(--muted)')};">${a.sessionsLast4Weeks}× • ${esc(a.status)}</span>
+            </div>
+          `).join('')}
+        </div>
       </div>
 
       <div class="card">
-        <div class="small font-bold muted" style="margin-bottom:8px;">Logged goal sessions (${reports.length})</div>
+        <div class="small font-bold muted" style="margin-bottom:8px;">Session History (${report.sessionHistory.length})</div>
         <table class="table">
-          <thead>
-            <tr><th>Date</th><th>Top Set</th><th>E1RM</th><th>Sets</th><th>Progress</th><th>Status</th></tr>
-          </thead>
-          <tbody>${historyRows || '<tr><td colspan="6" class="muted">No goal sessions logged yet.</td></tr>'}</tbody>
+          <thead><tr><th>Date</th><th>Top Set</th><th>E1RM</th><th>Delta</th><th>Coach Note</th></tr></thead>
+          <tbody>${historyRows || '<tr><td colspan="5" class="muted">No sessions logged yet.</td></tr>'}</tbody>
         </table>
       </div>
     `,
-    okText: 'Close',
-    cancelText: false,
   });
 }
 
 function openAllGoalsMasterReportModal() {
   const allGoals = S.goals || [];
   const evals = allGoals.map((g) => evaluateGoalDesktop(g));
+  const master = GoalEngine.generateAllGoalsReport(evals, TrainingModeClient.meta(S.trainingMode).shortLabel, BodyWeightUtils.weightOn(today()));
 
   const rows = evals.map((e) => `
     <div class="bw-entry-row" style="padding:10px 14px;margin-bottom:8px;">
       <div style="flex:1;">
-        <span style="font-weight:700;font-size:15px;color:var(--text);">${esc(e.name)}</span>
-        <span class="tag" style="margin-left:8px;">${esc(e.targetHeadline)}</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-weight:700;font-size:15px;color:var(--text);">${esc(e.name)}</span>
+          <span class="tag">${esc(e.targetHeadline)}</span>
+          <span class="tag">${esc(e.strengthTier)}</span>
+        </div>
+        <div class="muted small" style="margin-top:3px;">${esc(e.methodology)} · Next: <b>${esc(e.nextSessionSummary)}</b> · ${fmt(e.sessionsPerWeek)}/wk · Adherence ${e.adherenceScore}/100</div>
       </div>
-      <div style="display:flex;align-items:center;gap:12px;">
+      <div style="display:flex;align-items:center;gap:10px;">
         <span class="goal-pill ${e.isAchieved ? 'achieved' : ''}" style="${!e.isAchieved ? `color:${e.statusColor};border-color:${e.statusColor};` : ''}">${esc(e.statusLabel)}</span>
         <span style="font-weight:700;color:var(--accent);">${e.progressPct}%</span>
-        <button class="ghost compact m-view-single-report" data-id="${e.goal.id}">View Report</button>
+        <button class="ghost compact m-view-single-report" data-id="${e.goal.id}">Report</button>
       </div>
     </div>
   `).join('');
 
   const { m, close } = openCustomModal({
-    title: `All goals report (${evals.length})`,
+    title: `Master All-Goals Report (${evals.length})`,
     html: `
-      <div style="max-height:400px;overflow-y:auto;">
+      <div class="stats" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
+        <div class="stat"><div class="lbl">Portfolio Progress</div><div class="val" style="color:var(--accent);">${master.avgProgressPct}%</div><div class="sub muted small">Adherence ${master.avgAdherence}/100</div></div>
+        <div class="stat"><div class="lbl">On Track / Hit</div><div class="val" style="color:var(--up);">${master.onTrackCount}/${master.total}</div><div class="sub muted small">${master.achievedCount} achieved</div></div>
+        <div class="stat"><div class="lbl">Needs Focus</div><div class="val" style="color:${master.needsFocusCount ? 'var(--accent)' : 'var(--up)'};">${master.needsFocusCount}</div><div class="sub muted small">BW: ${fmt(master.bodyWeightKg)} kg</div></div>
+      </div>
+
+      ${master.summaryBullets.length ? `
+        <div class="card" style="margin-bottom:12px;">
+          <div class="small font-bold muted" style="margin-bottom:6px;">Executive Coaching Summary</div>
+          <ul class="summary-list" style="margin:0 0 0 16px;">${master.summaryBullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+        </div>
+      ` : ''}
+
+      <div style="max-height:360px;overflow-y:auto;">
         ${rows || '<div class="muted">No goals configured yet.</div>'}
       </div>
     `,
@@ -2560,46 +3483,83 @@ function renderExercisesCatalog() {
   const allEx = S.exercises || [];
   const categories = ['All', ...new Set(allEx.map((e) => e.category || 'Other').sort())];
 
+  const syncCatBtn = $('#exercises-sync-btn');
+  if (syncCatBtn) {
+    syncCatBtn.classList.toggle('hidden', S.storage?.kind !== 'sheets');
+    syncCatBtn.onclick = async () => {
+      await busy(async () => {
+        const st = await window.api.syncNow();
+        setState(st);
+        toast('Catalog synced with Google Sheets', 'success');
+      });
+    };
+  }
+
   const chipsHost = $('#exercises-category-chips');
   const activeCat = chipsHost.dataset.cat || 'All';
 
-  chipsHost.innerHTML = categories.map((c) => `
-    <button class="chip ${c === activeCat ? 'active' : ''}" style="${c === activeCat ? 'background:var(--accent);color:#140d07;font-weight:700;' : ''}">${esc(c)}</button>
-  `).join('');
+  chipsHost.innerHTML = categories.map((c) => {
+    const cnt = c === 'All' ? allEx.length : allEx.filter((e) => (e.category || 'Other').toLowerCase() === c.toLowerCase()).length;
+    return `<button type="button" class="chip ${c === activeCat ? 'active' : ''}" data-cat="${esc(c)}" style="${c === activeCat ? 'background:var(--accent);color:#140d07;font-weight:700;' : ''}">${esc(c)} (${cnt})</button>`;
+  }).join('');
 
   chipsHost.querySelectorAll('.chip').forEach((chip) => {
     chip.onclick = () => {
-      chipsHost.dataset.cat = chip.textContent.trim();
+      chipsHost.dataset.cat = chip.dataset.cat;
       renderExercisesCatalog();
     };
   });
 
-  const q = ($('#exercises-search-input').value || '').toLowerCase().trim();
+  const qRaw = ($('#exercises-search-input').value || '').trim();
+  const q = qRaw.toLowerCase();
   const filtered = allEx.filter((e) => {
     const matchCat = activeCat === 'All' || (e.category || 'Other').toLowerCase() === activeCat.toLowerCase();
-    const matchQ = !q || e.name.toLowerCase().includes(q) || (e.description || '').toLowerCase().includes(q);
+    const matchQ = !q || e.name.toLowerCase().includes(q) || (e.category || '').toLowerCase().includes(q) || (e.description || '').toLowerCase().includes(q);
     return matchCat && matchQ;
   });
 
   const listHost = $('#exercises-catalog-list');
-  listHost.innerHTML = filtered.map((e) => `
-    <div class="ex-cat-card">
-      <div>
-        <div class="head">
-          <span class="title">${esc(e.name)}</span>
-          <div>
-            <span class="tag">${esc(e.category || 'Other')}</span>
-            ${e.bodyweight ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
+  if (!filtered.length) {
+    listHost.innerHTML = `
+      <div class="empty" style="grid-column:1 / -1;">
+        <div style="margin-bottom:10px;">No exercises match "${esc(qRaw || activeCat)}".</div>
+        ${qRaw ? `<button type="button" class="primary compact" id="ex-empty-create">+ Create "${esc(qRaw)}"</button>` : ''}
+      </div>
+    `;
+    listHost.querySelector('#ex-empty-create')?.addEventListener('click', () => {
+      openAddExerciseModal(qRaw, activeCat !== 'All' ? activeCat : 'Other');
+    });
+    return;
+  }
+
+  listHost.innerHTML = filtered.map((e) => {
+    const sess = sessionsFor(e.name);
+    const validSets = (idx.byE.get(e.name.toLowerCase()) || []).filter((s) => Number(s.reps) > 0);
+    const bestE1rm = sess.reduce((m, s) => Math.max(m, s.e1rm || 0), 0);
+    const topW = sess.reduce((m, s) => Math.max(m, s.top || 0), 0);
+    const statsLine = sess.length > 0
+      ? `${sess.length} session${sess.length === 1 ? '' : 's'} · ${validSets.length} sets${topW > 0 ? ` · Top ${fmt(topW)} kg` : ''}${bestE1rm > 0 ? ` · PR ${fmt(bestE1rm)} kg` : ''}`
+      : 'No sessions logged yet';
+    return `
+      <div class="ex-cat-card">
+        <div>
+          <div class="head">
+            <span class="title">${esc(e.name)}</span>
+            <div>
+              <span class="tag">${esc(e.category || 'Other')}</span>
+              ${e.bodyweight ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
+            </div>
           </div>
+          <div class="muted small" style="margin-top:4px;font-variant-numeric:tabular-nums;">${esc(statsLine)}</div>
+          <div class="desc" style="margin-top:6px;">${esc(e.description || 'Standard kinetic strength exercise.')}</div>
         </div>
-        <div class="desc" style="margin-top:6px;">${esc(e.description || 'Standard kinetic strength exercise.')}</div>
+        <div class="foot">
+          <button class="ghost compact jump-ex-progress" data-name="${esc(e.name)}">↗ Progress</button>
+          <button class="ghost compact edit-ex-btn" data-name="${esc(e.name)}">Edit</button>
+        </div>
       </div>
-      <div class="foot">
-        <button class="ghost compact jump-ex-progress" data-name="${esc(e.name)}">↗ Progress</button>
-        <button class="ghost compact edit-ex-btn" data-name="${esc(e.name)}">Edit</button>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
   listHost.querySelectorAll('.jump-ex-progress').forEach((b) => {
     b.onclick = () => showView('progress', b.dataset.name);
@@ -2612,30 +3572,28 @@ function renderExercisesCatalog() {
 
 function initExercisesModule() {
   $('#exercises-search-input').addEventListener('input', renderExercisesCatalog);
-  $('#exercises-add-btn').addEventListener('click', openAddExerciseModal);
+  $('#exercises-add-btn').addEventListener('click', () => {
+    const activeCat = $('#exercises-category-chips')?.dataset.cat;
+    openAddExerciseModal('', activeCat && activeCat !== 'All' ? activeCat : 'Chest');
+  });
 }
 
-async function openAddExerciseModal() {
+async function openAddExerciseModal(prefillName = '', prefillCat = 'Chest') {
+  const cats = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Other'];
   const res = await modal({
     title: 'Add Custom Exercise',
     html: `
-      <label>Exercise Name<input type="text" id="m-ex-name" placeholder="e.g. Incline Dumbbell Press" /></label>
+      <label>Exercise Name<input type="text" id="m-ex-name" value="${esc(prefillName)}" placeholder="e.g. Incline Dumbbell Press" /></label>
       <label>Category
         <select id="m-ex-cat">
-          <option value="Chest">Chest</option>
-          <option value="Back">Back</option>
-          <option value="Legs">Legs</option>
-          <option value="Shoulders">Shoulders</option>
-          <option value="Arms">Arms</option>
-          <option value="Core">Core</option>
-          <option value="Other">Other</option>
+          ${cats.map((c) => `<option value="${c}" ${c === prefillCat ? 'selected' : ''}>${c}</option>`).join('')}
         </select>
       </label>
       <label class="check" style="margin-top:10px;">
         <input type="checkbox" id="m-ex-bw" /> Bodyweight exercise (uses total-load E1RM)
       </label>
-      <label style="margin-top:10px;">Description / Kinetic Benefit (Optional)
-        <input type="text" id="m-ex-desc" placeholder="e.g. Upper chest clavicular head overload" />
+      <label style="margin-top:10px;">Description / Form Cues (Optional)
+        <textarea id="m-ex-desc" rows="3" placeholder="e.g. Seat pin 4, 30° incline, pause at chest"></textarea>
       </label>
     `,
     okText: 'Add Exercise',
@@ -2660,7 +3618,7 @@ async function openEditExerciseModal(exerciseName) {
   const res = await modal({
     title: `Edit Exercise: ${ex.name}`,
     html: `
-      <label>Exercise Name (renaming cascades to all historical sets & goals)
+      <label>Exercise Name (renaming cascades to all historical sets &amp; goals)
         <input type="text" id="m-ex-name" value="${esc(ex.name)}" />
       </label>
       <label>Category
@@ -2671,8 +3629,8 @@ async function openEditExerciseModal(exerciseName) {
       <label class="check" style="margin-top:10px;">
         <input type="checkbox" id="m-ex-bw" ${ex.bodyweight ? 'checked' : ''} /> Bodyweight exercise (uses total-load E1RM)
       </label>
-      <label style="margin-top:10px;">Description / Kinetic Benefit
-        <input type="text" id="m-ex-desc" value="${esc(ex.description || '')}" />
+      <label style="margin-top:10px;">Description / Form Cues
+        <textarea id="m-ex-desc" rows="3">${esc(ex.description || '')}</textarea>
       </label>
     `,
     okText: 'Save Changes',
@@ -2690,7 +3648,7 @@ async function openEditExerciseModal(exerciseName) {
       });
       setState(state);
       renderExercisesCatalog();
-      toast(`Exercise updated!`, 'success');
+      toast('Exercise updated!', 'success');
     }
   }
 }
@@ -2719,8 +3677,9 @@ function renderSettings() {
   // Google Sheets info
   const cfg = S.storage || {};
   const statusEl = $('#sheets-status');
+  const syncTimeStr = cfg.lastSyncAt ? ` • Last sync: ${new Date(cfg.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
   if (cfg.kind === 'sheets') {
-    statusEl.innerHTML = `<span class="ok">Connected to Google Sheets</span> • <code>${esc(cfg.title || cfg.spreadsheetId)}</code>${cfg.error ? ` <span class="err">(${esc(cfg.error)})</span>` : ''}`;
+    statusEl.innerHTML = `<span class="ok">Connected to Google Sheets</span> • <code>${esc(cfg.title || cfg.spreadsheetId)}</code>${syncTimeStr}${cfg.error ? ` <span class="err">(${esc(cfg.error)})</span>` : ''}`;
   } else {
     statusEl.innerHTML = `<span class="warn">Using offline local storage</span>${cfg.error ? ` • <span class="err">${esc(cfg.error)}</span>` : ''}`;
   }
@@ -2730,16 +3689,25 @@ function renderSettings() {
 
   const emailEl = $('#cfg-email');
   if (cfg.serviceEmail) {
-    emailEl.innerHTML = `Share your Google Sheet with: <code>${esc(cfg.serviceEmail)}</code> (Editor)`;
+    emailEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span>Share your Google Sheet with: <code>${esc(cfg.serviceEmail)}</code> (Editor)</span>
+        <button type="button" class="ghost compact" id="cfg-copy-email">Copy email</button>
+      </div>
+    `;
+    emailEl.querySelector('#cfg-copy-email')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(cfg.serviceEmail).then(() => toast('Service account email copied!', 'success')).catch(() => toast('Could not copy to clipboard', 'error'));
+    });
     emailEl.classList.remove('hidden');
   } else {
     emailEl.classList.add('hidden');
   }
 
-  // Body weight tracker
+  // Body weight tracker (respects BWD.unit)
+  const unit = BWD.unit || 'kg';
   const bwList = S.bodyWeights || [];
   const latestBw = BodyWeightUtils.latestWeight();
-  $('#bw-current-value').textContent = latestBw !== null ? `${f1(latestBw)} kg` : '-- kg';
+  $('#bw-current-value').textContent = latestBw !== null ? `${f1(bwdDisp(latestBw))} ${unit}` : `-- ${unit}`;
   $('#bw-input-date').value = today();
 
   const sortedBw = [...bwList].sort((a, b) => toSortableIso(b.date).localeCompare(toSortableIso(a.date)));
@@ -2747,7 +3715,7 @@ function renderSettings() {
   bwHost.innerHTML = sortedBw.map((b) => `
     <div class="bw-entry-row">
       <span class="bw-entry-date">${shortDate(b.date)}</span>
-      <span class="bw-entry-weight">${b.weightKg} kg</span>
+      <span class="bw-entry-weight">${f1(bwdDisp(b.weightKg))} ${unit}</span>
       <button class="icon del-bw-btn" data-date="${esc(b.date)}" title="Delete reading">✕</button>
     </div>
   `).join('') || '<div class="muted small">No body weight readings logged yet.</div>';
@@ -3088,6 +4056,7 @@ function buildSuggestedExerciseItem(slot, slotIndex, candidateOffset, alreadyPic
     isBodyweight: bw,
     lastSummary: summarize(chosenName, validLastSets),
     lastDate: shortDate(lastSession.date),
+    peakE1rm: peakE1rm > 0 ? round(peakE1rm) : null,
     targetSummary,
     reasonTag,
     prescribedSets: Array.from({ length: numSets }, () => ({
@@ -3108,7 +4077,13 @@ function renderSuggest() {
   else if (pullDeficit >= pushDeficit) recommendedSplit = 'PULL';
 
   const phaseMeta = TrainingModeClient.meta(volumeInfo.mode);
-  $('#suggest-sub').textContent = `Recommended today: ${SUGGEST_SPLITS[recommendedSplit].title} • ${phaseMeta.shortLabel} targets (${phaseMeta.tagline})`;
+  const phasePrescriptionCopy = volumeInfo.mode === 'BULK'
+    ? '3–4 sets/lift · +20% volume targets'
+    : (volumeInfo.mode === 'CUT'
+      ? '2–3 sets · strength retention, low fatigue'
+      : 'Balanced 3-set progression');
+  $('#suggest-sub').innerHTML = `Recommended today: <b>${SUGGEST_SPLITS[recommendedSplit].title}</b> · <button type="button" class="mode-pill ${phaseMeta.cssClass} compact-mode-pill" title="Switch Training Phase">${esc(phaseMeta.shortLabel)}</button> <span class="muted small">${esc(phasePrescriptionCopy)}</span>`;
+  $('#suggest-sub').querySelector('.compact-mode-pill')?.addEventListener('click', openModePickerModal);
 
   // 1. Controls bar: Split Selector + 4 / 5 Exercises Selector
   const ctrlHost = $('#suggest-controls');
@@ -3165,7 +4140,7 @@ function renderSuggest() {
           <div class="suggest-vol-item">
             <div class="suggest-vol-label">
               <span>${esc(m.category)}</span>
-              <span class="muted">${m.setsLast7Days}/${m.targetWeeklySets}</span>
+              <span class="muted">${m.setsLast7Days}/${m.targetWeeklySets} <span style="opacity:0.75;">(14d: ${m.setsLast14Days})</span></span>
             </div>
             <div class="suggest-vol-bar">
               <div class="suggest-vol-fill ${colorClass}" style="width:${pct}%"></div>
@@ -3216,6 +4191,7 @@ function renderSuggest() {
         </div>
       </div>
       <div class="desc muted small" style="margin-top:6px;">${esc(item.reasonTag)}</div>
+      ${item.peakE1rm ? `<div class="small" style="margin-top:4px;color:var(--pr);font-weight:600;">All-time E1RM PR: ${fmt(item.peakE1rm)} kg • Last logged ${esc(item.lastDate)}</div>` : ''}
     </div>
   `).join('');
 
@@ -3235,9 +4211,14 @@ function renderSuggest() {
   };
 
   $('#suggest-load').onclick = () => {
+    const modeNote = volumeInfo.mode === 'CUT'
+      ? 'Cut session — strength retention & fatigue management'
+      : (volumeInfo.mode === 'BULK'
+        ? 'Bulk session — hypertrophy volume & surplus overload'
+        : 'Balanced progressive overload');
     const plan = {
       title: `${splitDef.title} Workout`,
-      notes: `Auto-designed ${splitDef.title} session (${splitDef.desc})`,
+      notes: `${modeNote} • ${splitDef.desc}`,
       exercises: generatedExercises.map((item) => ({
         exerciseName: item.exerciseName,
         category: item.category,
@@ -3250,10 +4231,23 @@ function renderSuggest() {
 
 // ---------------------------------------------------------------- HISTORY & DETAIL
 function renderHistory() {
+  const syncBtn = $('#history-sync-btn');
+  if (syncBtn) {
+    syncBtn.classList.toggle('hidden', S.storage?.kind !== 'sheets');
+    syncBtn.onclick = async () => {
+      await busy(async () => {
+        const st = await window.api.syncNow();
+        setState(st);
+        toast('Synced with Google Sheets', 'success');
+      });
+    };
+  }
+
   const q = ($('#history-search').value || '').toLowerCase().trim();
   const filtered = idx.workouts.filter((w) => {
     if (!q) return true;
-    if (w.title.toLowerCase().includes(q) || (w.notes || '').toLowerCase().includes(q) || shortDate(w.date).toLowerCase().includes(q)) return true;
+    const dateWithDay = formatDisplayWithDay(w.date).toLowerCase();
+    if (w.title.toLowerCase().includes(q) || (w.notes || '').toLowerCase().includes(q) || dateWithDay.includes(q)) return true;
     const sets = idx.byW.get(w.id) || [];
     return sets.some((s) => s.exercise.toLowerCase().includes(q));
   });
@@ -3270,6 +4264,15 @@ function renderHistory() {
     const sets = idx.byW.get(w.id) || [];
     const grouped = groupByExercise(sets);
     const dt = toDate(w.date);
+    const dow = getShortDayOfWeek(w.date);
+    let workingSets = 0;
+    let sessionVol = 0;
+    for (const s of sets) {
+      if (Number(s.reps) > 0) {
+        workingSets++;
+        if (Number(s.weight) > 0) sessionVol += Number(s.weight) * Number(s.reps);
+      }
+    }
 
     const exLines = [...grouped.entries()].map(([name, sList]) => `
       <div class="w-ex">
@@ -3281,11 +4284,17 @@ function renderHistory() {
     return `
       <div class="card w-card" data-w-id="${w.id}">
         <div class="w-date">
+          <div class="dw" style="color:var(--accent);font-weight:700;">${esc(dow)}</div>
           <div class="d">${dt.getDate()}</div>
           <div class="dw">${MONTHS_SHORT[dt.getMonth()]} ${dt.getFullYear()}</div>
         </div>
         <div class="w-body">
-          <div class="w-title">${esc(w.title || 'Workout')}</div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+            <div class="w-title">${esc(w.title || 'Workout')}</div>
+            <div class="muted small" style="font-variant-numeric:tabular-nums;">
+              ${sessionVol > 0 ? `<b>${Math.round(sessionVol).toLocaleString()} kg</b> · ` : ''}${workingSets} sets · ${grouped.size} lift${grouped.size === 1 ? '' : 's'}
+            </div>
+          </div>
           ${w.notes ? `<div class="w-notes">${esc(w.notes)}</div>` : ''}
           <div class="w-exercises">${exLines}</div>
         </div>
@@ -3320,7 +4329,7 @@ function renderHistory() {
         exercises: [...grouped.entries()].map(([name, sList]) => ({
           exerciseName: name,
           category: exInfo(name).category,
-          prescribedSets: sList.map((s) => ({
+          prescribedSets: sList.filter((s) => Number(s.reps) > 0).map((s) => ({
             weight: s.weight,
             reps: s.reps,
             notes: s.notes || '',
@@ -3341,54 +4350,70 @@ function renderWorkoutDetail(workoutId) {
   if (!w) return showView('history');
 
   $('#workout-detail-heading').textContent = w.title || 'Workout Session';
-  $('#workout-detail-sub').textContent = `${shortDate(w.date)} ${w.notes ? `• ${w.notes}` : ''}`;
+  $('#workout-detail-sub').textContent = `${formatDisplayWithDay(w.date)}${w.notes ? ` • ${w.notes}` : ''}`;
 
   $('#workout-detail-back').onclick = () => showView('history');
 
   const sets = idx.byW.get(w.id) || [];
   const grouped = groupByExercise(sets);
+  const mode = TrainingModeClient.normalize(S.trainingMode);
 
   let totalVol = 0;
+  let totalWorkingSets = 0;
+  let totalReps = 0;
   for (const s of sets) {
-    if (s.weight && s.reps) totalVol += s.weight * s.reps;
+    const r = Number(s.reps || 0);
+    if (r > 0) {
+      totalWorkingSets++;
+      totalReps += r;
+      if (Number(s.weight) > 0) totalVol += Number(s.weight) * r;
+    }
   }
 
-  $('#workout-detail-stats').innerHTML = `
-    <div class="stat"><div class="lbl">Date</div><div class="val" style="font-size:18px;">${shortDate(w.date)}</div></div>
-    <div class="stat"><div class="lbl">Exercises</div><div class="val">${grouped.size}</div></div>
-    <div class="stat"><div class="lbl">Total Sets</div><div class="val">${sets.length}</div></div>
-    <div class="stat"><div class="lbl">Total Volume</div><div class="val">${Math.round(totalVol)} kg</div></div>
-  `;
-
-  const mode = TrainingModeClient.normalize(S.trainingMode);
-  $('#workout-detail-exercises').innerHTML = [...grouped.entries()].map(([name, sList]) => {
-    const bw = isBW(name);
+  const prExercises = [];
+  const exMetaMap = new Map();
+  for (const [name, sList] of grouped.entries()) {
     const allSessions = sessionsFor(name);
     const sessIdx = allSessions.findIndex((x) => x.workoutId === w.id);
     const currSess = sessIdx >= 0 ? allSessions[sessIdx] : null;
     const prevSess = sessIdx > 0 ? allSessions[sessIdx - 1] : null;
+    const isPr = currSess && (currSess.isE1rmPr || currSess.isWeightPr);
+    const isRelPr = currSess && currSess.isRelPr && !isPr;
+    if (isPr || (mode === 'CUT' && isRelPr)) prExercises.push(name);
+    exMetaMap.set(name, { currSess, prevSess, isPr, isRelPr });
+  }
+
+  $('#workout-detail-stats').innerHTML = `
+    <div class="stat"><div class="lbl">Volume</div><div class="val">${Math.round(totalVol).toLocaleString()} kg</div><div class="sub muted small">${grouped.size} exercise${grouped.size === 1 ? '' : 's'}</div></div>
+    <div class="stat"><div class="lbl">Working Sets</div><div class="val">${totalWorkingSets}</div><div class="sub muted small">${totalReps} total reps</div></div>
+    <div class="stat"><div class="lbl">Records</div><div class="val" style="${prExercises.length ? 'color:var(--pr);' : ''}">${prExercises.length ? `${prExercises.length} PR${prExercises.length === 1 ? '' : 's'}` : 'Steady'}</div><div class="sub muted small">${prExercises.length ? esc(prExercises[0]) : 'Consistent work'}</div></div>
+  `;
+
+  $('#workout-detail-exercises').innerHTML = [...grouped.entries()].map(([name, sList]) => {
+    const bw = isBW(name);
+    const { currSess, prevSess, isPr, isRelPr } = exMetaMap.get(name);
     const e1rmDelta = currSess && prevSess && currSess.e1rm && prevSess.e1rm
       ? Math.round((currSess.e1rm - prevSess.e1rm) * 10) / 10
       : null;
-    const isPr = currSess && (currSess.isE1rmPr || currSess.isWeightPr);
-    const isRelPr = currSess && currSess.isRelPr && !isPr;
     const isHeldDip = e1rmDelta !== null && e1rmDelta < 0 && prevSess && TrainingModeClient.isExpectedCutDip(
       mode, currSess.e1rm, prevSess.e1rm, currSess.rel || 0, prevSess.rel || 0
     );
     const deltaHtml = e1rmDelta && e1rmDelta !== 0
       ? `<span class="delta ${e1rmDelta > 0 ? 'up' : (isHeldDip ? 'delta-retained' : 'down')}" style="margin-left:6px;">${e1rmDelta > 0 ? '+' : ''}${e1rmDelta}kg${isHeldDip ? ' (held)' : ''}</span>`
       : '';
+    const exNote = (sList.find((s) => s.notes && s.notes.trim())?.notes || '').trim();
 
     const tableRows = sList.map((s) => {
-      const eVal = (s.weight !== null && s.reps)
-        ? Math.round(BodyWeightUtils.calculateE1rm(name, w.date, s.weight, s.reps) * 10) / 10
+      const isFailed = s.reps !== null && s.reps !== undefined && Number(s.reps) <= 0;
+      const eVal = (!isFailed && s.weight !== null && s.reps)
+        ? `${Math.round(BodyWeightUtils.calculateE1rm(name, w.date, s.weight, s.reps) * 10) / 10}k`
         : '–';
       return `
-        <tr>
+        <tr class="${isFailed ? 'failed-row' : ''}">
           <td>${s.setNo || 1}</td>
           <td>${bw ? (s.weight === 0 ? 'BW' : `BW+${s.weight}kg`) : `${s.weight ?? '–'}kg`}</td>
-          <td>${s.reps ?? '–'}</td>
-          <td>${eVal}k</td>
+          <td>${isFailed ? '<span class="err" style="font-weight:700;">0 (✗)</span>' : (s.reps ?? '–')}</td>
+          <td>${eVal}</td>
           <td>${esc(s.notes || '')}</td>
         </tr>
       `;
@@ -3403,8 +4428,13 @@ function renderWorkoutDetail(workoutId) {
             ${bw ? '<span class="tag" style="color:var(--pr)">BW</span>' : ''}
             ${isPr ? '<span class="badge-rel-pr">PR</span>' : (isRelPr && mode === 'CUT' ? '<span class="badge-rel-pr">Rel PR</span>' : '')}
           </div>
-          <div class="detail-summary-badge">${summarize(name, sList)}${deltaHtml}</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="detail-summary-badge">${currSess?.e1rm ? `Est. 1RM: <b>${currSess.e1rm} kg</b> · ` : ''}${summarize(name, sList)}${deltaHtml}</div>
+            <button type="button" class="ghost compact" data-jump-progress="${esc(name)}">↗ Progress</button>
+          </div>
         </div>
+        ${exNote ? `<div class="callout" style="margin:8px 0;padding:8px 10px;font-style:italic;">Note: ${esc(exNote)}</div>` : ''}
+        ${prevSess ? `<div class="muted small" style="margin-bottom:8px;">Previous (${shortDate(prevSess.date)}): <b>${summarize(name, prevSess.sets)}</b>${prevSess.e1rm ? ` (${prevSess.e1rm} kg E1RM)` : ''}</div>` : ''}
         <table class="detail-sets-table">
           <thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>Est 1RM</th><th>Notes</th></tr></thead>
           <tbody>${tableRows}</tbody>
@@ -3420,11 +4450,13 @@ function renderWorkoutDetail(workoutId) {
       exercises: [...grouped.entries()].map(([name, sList]) => ({
         exerciseName: name,
         category: exInfo(name).category,
-        prescribedSets: sList.map((s) => ({ weight: s.weight, reps: s.reps, notes: s.notes || '' })),
+        prescribedSets: sList.filter((s) => Number(s.reps) > 0).map((s) => ({ weight: s.weight, reps: s.reps, notes: s.notes || '' })),
       })),
     };
     showView('log', plan);
   };
+
+  $('#workout-detail-edit').onclick = () => loadWorkoutForEdit(w.id);
 
   $('#workout-detail-delete').onclick = async () => {
     if (confirm('Delete this workout session permanently?')) {
@@ -3442,12 +4474,18 @@ function renderWorkoutDetail(workoutId) {
 
 // ---------------------------------------------------------------- PROGRESS & CHARTING
 let progressChartInstance = null;
-const progressState = { exercise: null, metric: null, range: 0 };
+const progressState = { exercise: null, metric: null, range: 0, category: 'All', tableTab: 'all', selectedWorkoutId: null };
 
 function renderProgressOverview() {
   const mode = TrainingModeClient.normalize(S.trainingMode);
   const meta = TrainingModeClient.meta(mode);
   progressState.exercise = null;
+  progressState.selectedWorkoutId = null;
+
+  const activeGoalsCount = (S.goals || []).filter((g) => g.enabled !== false).length;
+  const openGoalsBtn = $('#progress-open-goals');
+  if (openGoalsBtn) openGoalsBtn.textContent = activeGoalsCount > 0 ? `Goals (${activeGoalsCount})` : 'Goals';
+
   $('#progress-heading').textContent = 'Progress';
   $('#progress-sub').textContent = mode === 'CUT'
     ? 'Cut Phase: highlighting Relative Strength (× BW) and ≥95% E1RM retention.'
@@ -3463,28 +4501,61 @@ function renderProgressOverview() {
     const sess = sessionsFor(e.name);
     const best = sess.reduce((m, s) => (s.e1rm && (!m || s.e1rm > m.e1rm) ? s : m), null);
     const bestRel = sess.reduce((m, s) => (s.rel && s.rel > m ? s.rel : m), 0);
-    return { ...e, sessionsCount: sess.length, bestE1rm: best?.e1rm || 0, bestRel };
+    const hasGoal = !!getActiveGoalForExercise(e.name);
+    return { ...e, sessionsCount: sess.length, bestE1rm: best?.e1rm || 0, bestRel, hasGoal };
   }).filter((e) => e.sessionsCount > 0)
     .sort((a, b) => b.sessionsCount - a.sessionsCount);
 
+  const cats = ['All', 'Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core'];
+  const q = ($('#progress-input')?.value || '').trim().toLowerCase();
+  const filtered = withSessions.filter((e) => {
+    const matchCat = progressState.category === 'All' || (e.category || 'Other').toLowerCase() === progressState.category.toLowerCase();
+    const matchQ = !q || e.name.toLowerCase().includes(q) || (e.category || '').toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
   $('#progress-overview').innerHTML = `
-    <div class="grid">
-      ${withSessions.map((e) => `
-        <div class="card lift-card" data-ex="${esc(e.name)}">
-          <div class="top">
-            <span class="nm">${esc(e.name)}</span>
-            <span class="tag">${esc(e.category)}</span>
-          </div>
-          <div class="big" style="${mode === 'CUT' && e.bestRel > 0 ? `color:${meta.color};` : ''}">
-            ${mode === 'CUT' && e.bestRel > 0
-              ? `${e.bestRel.toFixed(2)}<small>× BW</small>`
-              : (e.bestE1rm ? `${e.bestE1rm}<small>kg 1RM</small>` : `${e.sessionsCount}<small>sessions</small>`)}
-          </div>
-          <div class="muted small" style="margin-top:4px;">${e.sessionsCount} session${e.sessionsCount === 1 ? '' : 's'} logged${mode === 'CUT' && e.bestE1rm ? ` • Peak ${e.bestE1rm} kg` : ''}</div>
-        </div>
-      `).join('')}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div class="chips" id="progress-cat-chips">
+        ${cats.map((c) => {
+          const cnt = c === 'All' ? withSessions.length : withSessions.filter((x) => (x.category || 'Other').toLowerCase() === c.toLowerCase()).length;
+          return `<button type="button" class="chip ${progressState.category === c ? 'active' : ''}" data-prog-cat="${c}">${c} (${cnt})</button>`;
+        }).join('')}
+      </div>
+      <span class="muted small">${filtered.length} of ${withSessions.length} lifts</span>
     </div>
+    ${filtered.length ? `
+      <div class="grid">
+        ${filtered.map((e) => `
+          <div class="card lift-card" data-ex="${esc(e.name)}">
+            <div class="top">
+              <span class="nm">${esc(e.name)}</span>
+              <div style="display:flex;gap:4px;align-items:center;">
+                ${e.hasGoal ? '<span class="badge-rel-pr">Goal</span>' : ''}
+                <span class="tag">${esc(e.category)}</span>
+              </div>
+            </div>
+            <div class="big" style="${mode === 'CUT' && e.bestRel > 0 ? `color:${meta.color};` : ''}">
+              ${mode === 'CUT' && e.bestRel > 0
+                ? `${e.bestRel.toFixed(2)}<small>× BW</small>`
+                : (e.bestE1rm ? `${e.bestE1rm}<small>kg 1RM</small>` : `${e.sessionsCount}<small>sessions</small>`)}
+            </div>
+            <div class="muted small" style="margin-top:4px;">
+              ${e.sessionsCount} session${e.sessionsCount === 1 ? '' : 's'}
+              ${mode === 'CUT' && e.bestE1rm ? ` • Peak ${e.bestE1rm} kg` : (e.bestRel > 0 ? ` • ${e.bestRel.toFixed(2)}× BW PR` : '')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    ` : '<div class="empty">No logged lifts match your filter.</div>'}
   `;
+
+  $$('#progress-cat-chips [data-prog-cat]').forEach((b) => {
+    b.onclick = () => {
+      progressState.category = b.dataset.progCat;
+      renderProgressOverview();
+    };
+  });
 
   $$('#progress-overview .lift-card').forEach((c) => {
     c.onclick = () => renderProgressDetail(c.dataset.ex);
@@ -3501,24 +4572,68 @@ function renderProgressDetail(exerciseName) {
   if (progressState.exercise !== ex.name) {
     progressState.exercise = ex.name;
     progressState.metric = null;
+    progressState.tableTab = 'all';
+    progressState.selectedWorkoutId = null;
   }
   $('#progress-heading').textContent = ex.name;
   $('#progress-sub').textContent = `${ex.category} • ${ex.bodyweight ? 'Bodyweight (Total Load Calculated)' : 'Barbell / Dumbbell Lift'}`;
 
+  syncProgressRelButton(ex.name);
+
+  // Exercise-specific Goal button
+  const activeGoal = getActiveGoalForExercise(ex.name);
+  const exGoalBtn = $('#progress-ex-goal-btn');
+  if (exGoalBtn) {
+    if (activeGoal) {
+      exGoalBtn.textContent = '★ Goal';
+      exGoalBtn.style.color = 'var(--pr)';
+      exGoalBtn.style.borderColor = 'rgba(255,209,102,0.45)';
+      exGoalBtn.onclick = () => openExerciseGoalReportModal(activeGoal.id);
+    } else {
+      exGoalBtn.textContent = '+ Add goal';
+      exGoalBtn.style.color = '';
+      exGoalBtn.style.borderColor = '';
+      exGoalBtn.onclick = () => openGoalModal(null, ex.name);
+    }
+  }
+
   const mode = TrainingModeClient.normalize(S.trainingMode);
   const sess = sessionsFor(ex.name);
-  const bestE1rm = sess.reduce((m, s) => Math.max(m, s.e1rm || 0), 0);
+  const bestSess = sess.reduce((m, s) => (s.e1rm && (!m || s.e1rm > m.e1rm) ? s : m), null);
+  const bestE1rm = bestSess?.e1rm || 0;
+  const bestSetStr = bestSess?.best ? `${ex.bodyweight && !bestSess.best.weight ? 'BW' : `${fmt(bestSess.best.weight)}kg`} × ${bestSess.best.reps}` : '';
   const bestW = sess.reduce((m, s) => Math.max(m, s.top || 0), 0);
   const bestRel = sess.reduce((m, s) => Math.max(m, s.rel || 0), 0);
-  const latestE1rm = sess.length ? (sess[sess.length - 1].e1rm || 0) : 0;
+  const firstSess = sess.find((s) => s.e1rm > 0) || sess[0] || null;
+  const latestSess = sess.length ? sess[sess.length - 1] : null;
+  const prevLatestSess = sess.length >= 2 ? sess[sess.length - 2] : null;
+  const latestE1rm = latestSess?.e1rm || 0;
+  const latestDelta = latestSess?.e1rm && prevLatestSess?.e1rm ? Math.round((latestSess.e1rm - prevLatestSess.e1rm) * 10) / 10 : null;
+  const totalGain = firstSess?.e1rm && latestE1rm ? Math.round((latestE1rm - firstSess.e1rm) * 10) / 10 : null;
   const totalVol = sess.reduce((m, s) => m + (s.volume || 0), 0);
   const retPct = bestE1rm > 0 && latestE1rm > 0 ? Math.min(115, Math.round((latestE1rm / bestE1rm) * 100)) : 0;
 
   $('#progress-stats').innerHTML = `
-    <div class="stat"><div class="lbl">Best Est. 1RM</div><div class="val" style="color:var(--pr);">${bestE1rm ? `${bestE1rm} kg` : '–'}</div></div>
-    <div class="stat"><div class="lbl">${mode === 'CUT' && bestRel > 0 ? 'Peak Rel. ×BW' : 'Top Weight'}</div><div class="val" style="${mode === 'CUT' && bestRel > 0 ? 'color:#60a5fa;' : ''}">${mode === 'CUT' && bestRel > 0 ? `${bestRel.toFixed(2)}× BW` : (bestW ? `${bestW} kg` : '–')}</div></div>
-    <div class="stat"><div class="lbl">${mode === 'CUT' && bestE1rm > 0 ? 'Strength Held' : 'Total Sessions'}</div><div class="val" style="${mode === 'CUT' && bestE1rm > 0 ? `color:${retPct >= 95 ? 'var(--up)' : '#60a5fa'};` : ''}">${mode === 'CUT' && bestE1rm > 0 ? `${retPct}%` : sess.length}</div></div>
-    <div class="stat"><div class="lbl">${ex.bodyweight ? 'Total Reps' : 'Total Volume'}</div><div class="val">${Math.round(totalVol)} ${ex.bodyweight ? 'reps' : 'kg'}</div></div>
+    <div class="stat">
+      <div class="lbl">Best Est. 1RM</div>
+      <div class="val" style="color:var(--pr);">${bestE1rm ? `${bestE1rm} kg` : '–'}</div>
+      <div class="sub muted small">${bestSetStr ? `${esc(bestSetStr)} (${shortDate(bestSess.date)})` : 'No valid sets'}</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">${mode === 'CUT' && bestRel > 0 ? 'Peak Rel. ×BW' : 'Latest Session'}</div>
+      <div class="val" style="${mode === 'CUT' && bestRel > 0 ? 'color:#60a5fa;' : ''}">${mode === 'CUT' && bestRel > 0 ? `${bestRel.toFixed(2)}× BW` : (latestE1rm ? `${latestE1rm} kg` : '–')}</div>
+      <div class="sub muted small">${latestDelta !== null ? `${latestDelta >= 0 ? '+' : ''}${latestDelta} kg vs prev` : (latestSess ? shortDate(latestSess.date) : '–')}</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">${mode === 'CUT' && bestE1rm > 0 ? 'Strength Held' : 'Total Gain'}</div>
+      <div class="val" style="${mode === 'CUT' && bestE1rm > 0 ? `color:${retPct >= 95 ? 'var(--up)' : '#60a5fa'};` : (totalGain !== null ? `color:${totalGain >= 0 ? 'var(--up)' : 'var(--down)'};` : '')}">${mode === 'CUT' && bestE1rm > 0 ? `${retPct}%` : (totalGain !== null ? `${totalGain >= 0 ? '+' : ''}${totalGain} kg` : `${sess.length}`)}</div>
+      <div class="sub muted small">${firstSess ? `Since ${shortDate(firstSess.date)} • ${sess.length} sessions` : '–'}</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">${ex.bodyweight ? 'Total Reps' : 'Top Weight'}</div>
+      <div class="val">${ex.bodyweight ? `${Math.round(totalVol)} reps` : (bestW ? `${bestW} kg` : '–')}</div>
+      <div class="sub muted small">${bestRel > 0 ? `Peak ${bestRel.toFixed(2)}× BW` : `${Math.round(totalVol).toLocaleString()} ${ex.bodyweight ? 'reps' : 'kg vol'}`}</div>
+    </div>
   `;
 
   const mMap = metricsFor(ex.name);
@@ -3555,10 +4670,62 @@ function renderProgressDetail(exerciseName) {
 
   renderProgressChart(ex.name, chartSessions, progressState.metric, sess);
 
+  // Inspected point HUD (Prev / ★ Peak / Next)
+  const hud = $('#progress-inspected-hud');
+  if (hud && chartSessions.length > 0) {
+    if (!progressState.selectedWorkoutId || !chartSessions.some((s) => s.workoutId === progressState.selectedWorkoutId)) {
+      progressState.selectedWorkoutId = chartSessions[chartSessions.length - 1].workoutId;
+    }
+    const selIdx = chartSessions.findIndex((s) => s.workoutId === progressState.selectedWorkoutId);
+    const sel = chartSessions[selIdx] || chartSessions[chartSessions.length - 1];
+    const peakInRange = chartSessions.reduce((b, s) => (!b || (s.e1rm || 0) > (b.e1rm || 0) ? s : b), null);
+    hud.classList.remove('hidden');
+    hud.innerHTML = `
+      <div>
+        <b>${shortDate(sel.date)}</b>
+        ${sel.isE1rmPr || sel.isWeightPr ? '<span class="badge-rel-pr" style="margin-left:6px;">PR</span>' : ''}
+        <span class="muted small" style="margin-left:8px;">${esc(summarize(ex.name, sel.sets))}${sel.e1rm ? ` • E1RM <b>${sel.e1rm} kg</b>` : ''}${sel.rel ? ` (${sel.rel.toFixed(2)}× BW)` : ''}</span>
+      </div>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <button type="button" class="ghost compact" id="prog-step-prev" ${selIdx <= 0 ? 'disabled' : ''}>←</button>
+        <button type="button" class="ghost compact" id="prog-step-peak">★ Peak</button>
+        <button type="button" class="ghost compact" id="prog-step-next" ${selIdx >= chartSessions.length - 1 ? 'disabled' : ''}>→</button>
+      </div>
+    `;
+    hud.querySelector('#prog-step-prev')?.addEventListener('click', () => {
+      if (selIdx > 0) { progressState.selectedWorkoutId = chartSessions[selIdx - 1].workoutId; renderProgressDetail(ex.name); }
+    });
+    hud.querySelector('#prog-step-peak')?.addEventListener('click', () => {
+      if (peakInRange) { progressState.selectedWorkoutId = peakInRange.workoutId; renderProgressDetail(ex.name); }
+    });
+    hud.querySelector('#prog-step-next')?.addEventListener('click', () => {
+      if (selIdx < chartSessions.length - 1) { progressState.selectedWorkoutId = chartSessions[selIdx + 1].workoutId; renderProgressDetail(ex.name); }
+    });
+  } else if (hud) {
+    hud.classList.add('hidden');
+  }
+
+  // All vs PRs table filter
+  const prSessions = sess.filter((s) => s.isE1rmPr || s.isWeightPr || (mode === 'CUT' && s.isRelPr));
+  const tblSeg = $('#progress-table-seg');
+  if (tblSeg) {
+    tblSeg.innerHTML = `
+      <button type="button" data-tab="all" class="${progressState.tableTab === 'all' ? 'active' : ''}">All (${sess.length})</button>
+      <button type="button" data-tab="prs" class="${progressState.tableTab === 'prs' ? 'active' : ''}">PRs (${prSessions.length})</button>
+    `;
+    tblSeg.querySelectorAll('button').forEach((b) => {
+      b.onclick = () => {
+        progressState.tableTab = b.dataset.tab;
+        renderProgressDetail(ex.name);
+      };
+    });
+  }
+
   const showRelCol = sess.some((s) => s.rel !== null);
-  const revSess = [...sess].reverse();
-  const tableRows = revSess.map((s, rIdx) => {
-    const older = revSess[rIdx + 1] || null;
+  const revSess = [...(progressState.tableTab === 'prs' ? prSessions : sess)].reverse();
+  const tableRows = revSess.map((s) => {
+    const origIdx = sess.findIndex((x) => x.workoutId === s.workoutId);
+    const older = origIdx > 0 ? sess[origIdx - 1] : null;
     const eDelta = older && s.e1rm && older.e1rm ? Math.round((s.e1rm - older.e1rm) * 10) / 10 : null;
     const heldDip = eDelta !== null && eDelta < 0 && older && TrainingModeClient.isExpectedCutDip(
       mode, s.e1rm, older.e1rm, s.rel || 0, older.rel || 0
@@ -3569,8 +4736,9 @@ function renderProgressDetail(exerciseName) {
     const eDeltaHtml = eDelta !== null && eDelta !== 0
       ? ` <span class="delta ${eDelta > 0 ? 'up' : (heldDip ? 'delta-retained' : 'down')}">${eDelta > 0 ? '+' : ''}${eDelta}k${heldDip ? ' (held)' : ''}</span>`
       : '';
+    const isSel = s.workoutId === progressState.selectedWorkoutId;
     return `
-      <tr>
+      <tr class="${isSel ? 'rel-row-selected' : ''}" data-prog-wid="${esc(s.workoutId)}" style="cursor:pointer;">
         <td>${shortDate(s.date)} ${prBadge}</td>
         <td>${summarize(ex.name, s.sets)}</td>
         <td>${s.e1rm ? `${s.e1rm} kg` : '–'}${eDeltaHtml}</td>
@@ -3585,6 +4753,12 @@ function renderProgressDetail(exerciseName) {
     <thead><tr><th>Date</th><th>Sets Summary</th><th>Est 1RM</th><th>Top W</th>${showRelCol ? '<th>Rel. ×BW</th>' : ''}<th>${ex.bodyweight ? 'Reps' : 'Volume'}</th></tr></thead>
     <tbody>${tableRows || `<tr><td colspan="${showRelCol ? 6 : 5}" class="muted">No sessions recorded yet.</td></tr>`}</tbody>
   `;
+  $$('#progress-table tr[data-prog-wid]').forEach((tr) => {
+    tr.onclick = () => {
+      progressState.selectedWorkoutId = tr.dataset.progWid;
+      renderProgressDetail(ex.name);
+    };
+  });
 }
 
 function renderProgressChart(exerciseName, sessions, metricKey = 'e1rm', allSessions = sessions) {
@@ -3841,8 +5015,9 @@ function renderBodyWeightDashboard() {
   $('#bwd-dots-controls').classList.toggle('hidden', BWD.mode !== 'dots');
   if (!$('#bwd-input-date').value) $('#bwd-input-date').value = today();
   const kgInp = $('#bwd-input-kg');
+  const unitLbl = $('#bwd-input-unit-lbl');
+  if (unitLbl) unitLbl.textContent = `Weight (${unit})`;
   if (kgInp) {
-    kgInp.previousSibling.textContent = `Weight (${unit})`;
     kgInp.min = unit === 'lb' ? '66' : '30';
     kgInp.max = unit === 'lb' ? '660' : '300';
     kgInp.placeholder = unit === 'lb' ? 'e.g. 182.0' : 'e.g. 82.5';
@@ -3851,8 +5026,17 @@ function renderBodyWeightDashboard() {
   const dots = buildDotsTimeline(BWD.sex === 'male');
   const peakDots = dots.reduce((m, d) => (!m || d.dots > m.dots ? d : m), null);
 
-  // KPIs
+  // Mode pill + KPIs + Pace Banner
   const mode = TrainingModeClient.normalize(S.trainingMode);
+  const modeMeta = TrainingModeClient.meta(mode);
+  const bwdModeBtn = $('#bwd-mode-pill');
+  if (bwdModeBtn) {
+    bwdModeBtn.className = `mode-pill ${modeMeta.cssClass}`;
+    bwdModeBtn.textContent = modeMeta.shortLabel;
+    bwdModeBtn.onclick = openModePickerModal;
+  }
+
+  const rangeLabel = BWD.range === 0 ? 'All' : (BWD.range === 30 ? '1M' : (BWD.range === 90 ? '3M' : (BWD.range === 182 ? '6M' : '1Y')));
   const last = series[series.length - 1];
   const first = visible[0];
   const lastVis = visible[visible.length - 1];
@@ -3866,9 +5050,20 @@ function renderBodyWeightDashboard() {
   const sign = (n) => (n > 0 ? '+' : '');
   $('#bwd-kpis').innerHTML = `
     <div class="stat"><div class="lbl">Current</div><div class="val" style="color:var(--accent);">${last ? `${f1(bwdDisp(last.kg))} ${unit}` : '–'}</div><div class="sub">${last ? `7-day avg ${f1(bwdDisp(last.avg7))} ${unit}` : 'No readings yet'}</div></div>
-    <div class="stat"><div class="lbl">Change</div><div class="val" style="color:${changeColor};">${delta !== null ? `${sign(delta)}${f1(bwdDisp(delta))} ${unit}` : '–'}</div><div class="sub">${rate !== null ? `${sign(rate)}${f2(bwdDisp(rate))} ${unit}/wk${pace ? ` • ${pace.status}` : ''}` : 'Needs 7+ days of data'}</div></div>
+    <div class="stat"><div class="lbl">Change (${rangeLabel})</div><div class="val" style="color:${changeColor};">${delta !== null ? `${sign(delta)}${f1(bwdDisp(delta))} ${unit}` : '–'}</div><div class="sub">${rate !== null ? `${sign(rate)}${f2(bwdDisp(rate))} ${unit}/wk` : 'Needs 7+ days of data'}</div></div>
     <div class="stat"><div class="lbl">${peakDots ? 'Peak DOTS' : 'DOTS'}</div><div class="val" style="color:var(--pr);">${peakDots ? f1(peakDots.dots) : '–'}</div><div class="sub">${peakDots ? `Total ${f1(bwdDisp(peakDots.total))} ${unit}` : 'Needs squat + bench + deadlift'}</div></div>
   `;
+
+  const paceBanner = $('#bwd-pace-banner');
+  if (paceBanner) {
+    if (pace) {
+      paceBanner.classList.remove('hidden');
+      paceBanner.style.borderColor = pace.isOnTarget ? 'rgba(76,195,138,0.45)' : 'rgba(255,122,69,0.5)';
+      paceBanner.innerHTML = `<b style="color:${pace.isOnTarget ? 'var(--up)' : 'var(--accent)'};">${esc(modeMeta.shortLabel)} Pace • ${esc(pace.status)}</b> — <span class="muted">${esc(pace.detail)}</span>`;
+    } else {
+      paceBanner.classList.add('hidden');
+    }
+  }
 
   // Body weight chart
   if (bwdCharts.weight) { bwdCharts.weight.destroy(); bwdCharts.weight = null; }
@@ -3899,8 +5094,26 @@ function renderBodyWeightDashboard() {
   if (BWD.mode === 'lift') {
     const names = S.exercises.map((e) => e.name);
     const withData = names.filter((n) => (idx.byE.get(n.toLowerCase()) || []).length);
-    const preferred = withData.find((n) => classifyLift(n) === 'bench') || withData.find((n) => classifyLift(n)) || withData[0] || null;
+    const orderedLifts = [...withData].sort((a, b) => {
+      const ca = classifyLift(a) ? 0 : 1;
+      const cb = classifyLift(b) ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      return (idx.byE.get(b.toLowerCase())?.length || 0) - (idx.byE.get(a.toLowerCase())?.length || 0);
+    });
+    const preferred = orderedLifts[0] || null;
     const name = BWD.lift || preferred;
+    const chipsHost = $('#bwd-lift-chips');
+    if (chipsHost) {
+      chipsHost.innerHTML = orderedLifts.slice(0, 14).map((n) => `
+        <button type="button" class="chip ${name && n.toLowerCase() === name.toLowerCase() ? 'active' : ''}" data-bwd-lift="${esc(n)}">${esc(n)}</button>
+      `).join('');
+      chipsHost.querySelectorAll('[data-bwd-lift]').forEach((b) => {
+        b.onclick = () => {
+          BWD.lift = b.dataset.bwdLift;
+          renderBodyWeightDashboard();
+        };
+      });
+    }
     const liftInp = $('#bwd-lift-input');
     if (liftInp && document.activeElement !== liftInp) liftInp.value = name || '';
     if (!(S.bodyWeights || []).length) {
@@ -4160,7 +5373,10 @@ async function open14DaySummaryModal(initialTab = 'live') {
       `;
     }).join('');
 
-    const liftsRows = (summary.lifts || []).map((item) => {
+    const allLifts = summary.lifts || [];
+    const showAllLifts = contentEl.dataset.showAllLifts === '1';
+    const visibleLifts = showAllLifts ? allLifts : allLifts.slice(0, 8);
+    const liftsRows = visibleLifts.map((item) => {
       const delta = item.e1rmDeltaKg !== null && item.e1rmDeltaKg !== undefined
         ? item.e1rmDeltaKg
         : item.withinPeriodE1rmDeltaKg;
@@ -4216,7 +5432,7 @@ async function open14DaySummaryModal(initialTab = 'live') {
     contentEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <div class="muted small">Window: <b>${esc(summary.startDate)} – ${esc(summary.endDate)}</b></div>
-        <span class="mode-pill ${sumMeta.cssClass}">${esc(sumMeta.shortLabel)} Mode</span>
+        <button type="button" id="m-sum-mode-pill" class="mode-pill ${sumMeta.cssClass}" title="Switch Training Phase">${esc(sumMeta.shortLabel)} Mode ▾</button>
       </div>
 
       <div class="summary-save-bar">
@@ -4263,6 +5479,7 @@ async function open14DaySummaryModal(initialTab = 'live') {
             <thead><tr><th>Exercise</th><th>Best Set</th><th>Est. 1RM</th><th>Rel BW</th><th>14d Change</th></tr></thead>
             <tbody>${liftsRows}</tbody>
           </table>
+          ${allLifts.length > 8 ? `<div style="margin-top:8px;text-align:center;"><button type="button" id="m-sum-toggle-lifts" class="ghost compact">${showAllLifts ? 'Show top 8 movements' : `Show all ${allLifts.length} movements`}</button></div>` : ''}
         </div>
       ` : ''}
 
@@ -4278,6 +5495,19 @@ async function open14DaySummaryModal(initialTab = 'live') {
         <ul class="summary-list">${(summary.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       </div>
     `;
+
+    contentEl.querySelector('#m-sum-mode-pill')?.addEventListener('click', async () => {
+      const order = ['BULK', 'MAINGAIN', 'CUT'];
+      const next = order[(order.indexOf(sumMode) + 1) % order.length];
+      await switchTrainingMode(next);
+      summary = await window.api.get14DaySummary({ isMale: BWD.sex === 'male' });
+      renderLiveTab();
+    });
+
+    contentEl.querySelector('#m-sum-toggle-lifts')?.addEventListener('click', () => {
+      contentEl.dataset.showAllLifts = showAllLifts ? '0' : '1';
+      renderLiveTab();
+    });
 
     contentEl.querySelector('#m-sum-save').addEventListener('click', async () => {
       const title = contentEl.querySelector('#m-sum-title').value;
@@ -4453,6 +5683,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (S.exercises.some((x) => x.name.toLowerCase() === val.toLowerCase())) {
       renderProgressDetail(val);
       e.target.value = '';
+    } else if (!progressState.exercise) {
+      renderProgressOverview();
     }
   });
 
@@ -4468,6 +5700,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     const state = await window.api.state();
     setState(state);
+    restoreDraftIfPresent();
   } catch (err) {
     console.error('Initial state load failed:', err);
     toast(err.message, 'error');

@@ -88,20 +88,22 @@ fun ExercisesScreen(
     }
 
     Scaffold(
-        containerColor = BgDark,
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             if (syncToast.isNotBlank()) {
                 Snackbar(
-                    modifier = Modifier.padding(16.dp),
-                    containerColor = SurfaceDark,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    containerColor = GlassTokens.GlassSurfaceElevated,
                     contentColor = TextPrimary,
+                    shape = RoundedCornerShape(16.dp),
                     action = {
                         TextButton(onClick = { syncToast = "" }) {
                             Text("Dismiss", color = AccentOrange)
                         }
                     }
                 ) {
-                    Text(syncToast, fontSize = 12.5.sp)
+                    Text(syncToast, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -112,10 +114,11 @@ fun ExercisesScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             // HEADER ROW
             ModernScreenHeader(
+                eyebrow = "MOVEMENT CATALOG",
                 title = "Exercises",
                 subtitle = "${exercises.size} movements · Cloud synced",
                 action = {
@@ -123,8 +126,10 @@ fun ExercisesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Manual Cloud Backup Button
-                        IconButton(
+                        GlassIconPill(
+                            icon = Icons.Default.CloudSync,
+                            contentDescription = "Backup to Google Sheets",
+                            active = isSyncing,
                             onClick = {
                                 if (!isSyncing) {
                                     scope.launch {
@@ -135,33 +140,29 @@ fun ExercisesScreen(
                                         isSyncing = false
                                     }
                                 }
-                            },
-                            modifier = Modifier
-                                .background(SurfaceDark, RoundedCornerShape(10.dp))
-                                .size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudSync,
-                                contentDescription = "Backup to Google Sheets",
-                                tint = if (isSyncing) AccentOrange else AccentPeach,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                            }
+                        )
 
-                        // Create New Exercise Button
                         Button(
                             onClick = { showCreateDialog = true },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentOrange,
-                                contentColor = Color(0xFF140D07)
+                                containerColor = GlassTokens.CtaFill,
+                                contentColor = GlassTokens.InkOnCta
                             ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "New",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -187,17 +188,19 @@ fun ExercisesScreen(
                     val isSelected = selectedCategoryFilter == cat
                     val count = categoryCounts[cat] ?: 0
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) AccentOrange else SurfaceCard,
-                        border = BorderStroke(1.dp, if (isSelected) AccentOrange else BorderDark),
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
+                        border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f)),
                         modifier = Modifier.clickable { selectedCategoryFilter = cat }
                     ) {
                         Text(
                             text = if (count > 0) "$cat ($count)" else cat,
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color(0xFF140D07) else TextSecondary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            color = if (isSelected) GlassTokens.InkOnCta else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -239,7 +242,8 @@ fun ExercisesScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
                 ) {
                     itemsIndexed(filteredExercises, key = { index, ex -> "${ex.name}_$index" }) { _, exercise ->
                         val exSets = setsByExercise[exercise.name.lowercase()] ?: emptyList()

@@ -37,15 +37,21 @@
     <section id="view-log" class="view active">
       <header class="view-head">
         <div>
-          <h1 id="log-heading">Log Workout</h1>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h1 id="log-heading">Log Workout</h1>
+            <span id="log-session-stats" class="pill hidden"></span>
+          </div>
           <p class="muted" id="log-sub">Punch in your working sets. <kbd>Enter</kbd> adds a set, <kbd>Ctrl</kbd>+<kbd>S</kbd> saves.</p>
         </div>
         <div class="head-actions">
+          <button id="log-plates-btn" class="ghost" title="Open Barbell & Dumbbell Plate Calculator">Plates</button>
           <button id="log-load-program-btn" class="ghost">Load program</button>
           <button id="log-discard" class="ghost">Discard</button>
           <button id="log-save" class="primary">Save workout</button>
         </div>
       </header>
+
+      <div id="log-draft-banner" class="callout hidden" style="margin-bottom:12px;"></div>
 
       <div class="card meta-row">
         <label>Date<input type="date" id="log-date" /></label>
@@ -55,6 +61,7 @@
         <label class="grow2">Session notes
           <input type="text" id="log-notes" placeholder="How did it feel?" />
         </label>
+        <div id="log-split-presets" class="chips" style="flex-basis:100%;margin-top:4px;"></div>
       </div>
 
       <div id="log-exercises"></div>
@@ -154,8 +161,9 @@
           <p class="muted" id="history-sub"></p>
         </div>
         <div class="head-actions">
+          <button id="history-sync-btn" class="ghost hidden">Sync</button>
           <button id="history-summary-btn" class="ghost">14-Day Summary</button>
-          <input type="search" id="history-search" placeholder="Filter by exercise, name or notes…" />
+          <input type="search" id="history-search" placeholder="Filter by exercise, name, weekday or notes…" />
         </div>
       </header>
       <div id="history-list"></div>
@@ -206,6 +214,7 @@
             <div class="chart-toolbar-left">
               <div class="seg" id="metric-seg"></div>
               <button id="progress-open-rel" class="ghost compact">Relative strength</button>
+              <button id="progress-ex-goal-btn" class="ghost compact">+ Add goal</button>
             </div>
             <div class="seg" id="range-seg">
               <button data-range="90">3M</button>
@@ -216,9 +225,16 @@
           </div>
           <div class="chart-wrap"><canvas id="progress-chart"></canvas></div>
           <div class="legend muted"><span class="dot up"></span>increase <span class="dot down"></span>decrease <span class="dot pr"></span>all-time PR</div>
+          <div id="progress-inspected-hud" class="rel-detail-note hidden" style="margin-top:8px;"></div>
         </div>
         <div class="card">
-          <h3>Sessions</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <h3 style="margin:0;">Sessions</h3>
+            <div class="seg" id="progress-table-seg">
+              <button type="button" data-tab="all" class="active">All</button>
+              <button type="button" data-tab="prs">PRs</button>
+            </div>
+          </div>
           <table class="table" id="progress-table"></table>
         </div>
       </div>
@@ -254,6 +270,7 @@
           <p class="muted" id="exercises-sub">Standardized movements, kinetic transfer benefits, and custom exercises.</p>
         </div>
         <div class="head-actions">
+          <button id="exercises-sync-btn" class="ghost hidden">Sync catalog</button>
           <button id="exercises-add-btn" class="primary">+ Add Exercise</button>
         </div>
       </header>
@@ -277,6 +294,7 @@
           <p class="muted">Weight trend, relative strength (E1RM ÷ body weight) and DOTS score.</p>
         </div>
         <div class="head-actions">
+          <button type="button" id="bwd-mode-pill" class="mode-pill mode-maingain" title="Switch Training Phase">Maingain</button>
           <div class="seg" id="bwd-unit-seg">
             <button data-unit="kg" class="active">kg</button>
             <button data-unit="lb">lb</button>
@@ -285,6 +303,7 @@
       </header>
 
       <div id="bwd-kpis" class="stats"></div>
+      <div id="bwd-pace-banner" class="callout hidden" style="margin-bottom:12px;"></div>
 
       <div class="card chart-card">
         <div class="chart-toolbar">
@@ -311,6 +330,7 @@
           </div>
         </div>
         <div id="bwd-lift-controls" style="margin-bottom:8px;">
+          <div id="bwd-lift-chips" class="chips" style="margin-bottom:8px;"></div>
           <input type="text" id="bwd-lift-input" list="exercise-list" placeholder="Pick an exercise…" autocomplete="off" />
         </div>
         <div id="bwd-dots-controls" class="hidden" style="margin-bottom:8px;">
@@ -327,7 +347,7 @@
         <h3>Log Body Weight</h3>
         <form id="bwd-log-form" class="bw-log-form">
           <label>Date<input type="date" id="bwd-input-date" required /></label>
-          <label>Weight (kg)<input type="number" id="bwd-input-kg" step="0.1" min="30" max="300" placeholder="e.g. 82.5" required /></label>
+          <label><span id="bwd-input-unit-lbl">Weight (kg)</span><input type="number" id="bwd-input-kg" step="0.1" min="30" max="300" placeholder="e.g. 82.5" required /></label>
           <button type="submit" class="primary">+ Log Weight</button>
         </form>
         <div class="muted small font-bold" style="margin: 12px 0 6px;">Readings</div>
@@ -458,6 +478,7 @@
   <div id="busy" class="busy hidden"><div class="spinner"></div></div>
 
   <script src="../node_modules/chart.js/dist/chart.umd.js"></script>
+  <script src="../src/goal-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

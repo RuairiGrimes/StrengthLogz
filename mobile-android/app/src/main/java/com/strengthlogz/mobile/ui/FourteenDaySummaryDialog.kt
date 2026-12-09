@@ -90,15 +90,15 @@ fun FourteenDaySummaryDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp, vertical = 20.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = BgDark,
-            border = BorderStroke(1.dp, BorderDark)
+            shape = RoundedCornerShape(24.dp),
+            color = GlassTokens.CanvasDeep.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f))
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
                 Surface(
-                    color = SurfaceDark,
-                    border = BorderStroke(0.5.dp, BorderDark)
+                    color = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.68f),
+                    border = BorderStroke(0.5.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f))
                 ) {
                     Column(
                         modifier = Modifier
@@ -149,28 +149,15 @@ fun FourteenDaySummaryDialog(
                             }
                         }
 
-                        // Clean 2-tab switcher
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(BgDark)
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            SummaryTabButton(
-                                label = "Live Summary",
-                                selected = activeTab == SummaryModalTab.LIVE,
-                                onClick = { activeTab = SummaryModalTab.LIVE },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SummaryTabButton(
-                                label = "Saved Log (${savedSummaries.size})",
-                                selected = activeTab == SummaryModalTab.LOG,
-                                onClick = { activeTab = SummaryModalTab.LOG },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        // Frosted 2-tab switcher
+                        GlassTwoTabSwitch(
+                            leftLabel = "Live Summary",
+                            rightLabel = "Saved Log (${savedSummaries.size})",
+                            selectedTab = if (activeTab == SummaryModalTab.LIVE) 0 else 1,
+                            onSelect = { idx ->
+                                activeTab = if (idx == 0) SummaryModalTab.LIVE else SummaryModalTab.LOG
+                            }
+                        )
                     }
                 }
 

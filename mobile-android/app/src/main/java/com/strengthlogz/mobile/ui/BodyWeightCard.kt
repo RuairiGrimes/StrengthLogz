@@ -68,8 +68,13 @@ fun BodyWeightCard(
                 style = TabularStyle
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GlassPrimaryButton(
+                    text = if (syncing) "Syncing..." else "Health Connect",
                     onClick = {
                         scope.launch {
                             syncing = true
@@ -79,48 +84,26 @@ fun BodyWeightCard(
                         }
                     },
                     enabled = healthConnectAvailable && !syncing,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentOrange, contentColor = Color(0xFF140D07)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    height = 50.dp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = if (syncing) "Syncing..." else "Health Connect",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                )
 
-                OutlinedButton(
+                GlassSecondaryButton(
+                    text = "Log Weight",
                     onClick = { showAddDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BorderDark),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    height = 50.dp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "Log weight",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                )
             }
 
             if (onOpenDashboard != null) {
-                Button(
+                GlassSecondaryButton(
+                    text = "Weight Trend & Charts →",
                     onClick = onOpenDashboard,
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceCard, contentColor = AccentOrange),
-                    border = BorderStroke(1.dp, AccentOrange.copy(alpha = 0.6f)),
-                    shape = RoundedCornerShape(10.dp),
+                    accentColor = AccentOrange,
+                    height = 48.dp,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Weight trend & relative strength charts →", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+                )
             }
 
             if (!healthConnectAvailable) {
@@ -142,21 +125,26 @@ fun BodyWeightCard(
         var useLbs by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            containerColor = SurfaceDark,
-            title = { Text("Add body weight", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            containerColor = GlassTokens.GlassSurfaceElevated,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Add Body Weight", style = MaterialTheme.typography.titleLarge, color = TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = dateText,
                         onValueChange = { dateText = it },
                         label = { Text("Date (DD-MON-YYYY)") },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassTextFieldColors()
                     )
                     OutlinedTextField(
                         value = weightText,
                         onValueChange = { v -> weightText = v.filter { it.isDigit() || it == '.' }.take(6) },
                         label = { Text(if (useLbs) "Weight (lb)" else "Weight (kg)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassTextFieldColors(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

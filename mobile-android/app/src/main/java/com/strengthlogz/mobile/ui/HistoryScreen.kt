@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,12 +131,13 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(Color.Transparent)
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         ModernScreenHeader(
+            eyebrow = "TRAINING LOG",
             title = "History",
             badgeText = "${workouts.size} sessions",
             action = {
@@ -156,15 +158,25 @@ fun HistoryScreen(
                         }
                     },
                     enabled = !isSyncing,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.8.dp, BorderDark),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.20f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
+                        contentColor = TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier.height(36.dp)
                 ) {
                     SyncSpinIcon(isSyncing = isSyncing, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isSyncing) "Syncing" else "Sync", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (isSyncing) "Syncing" else "Sync",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         )
@@ -201,7 +213,7 @@ fun HistoryScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
         ) {
             items(filteredModels, key = { it.workout.id }) { model ->
                 val workout = model.workout

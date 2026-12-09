@@ -115,10 +115,10 @@ fun BodyWeightScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(Color.Transparent)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(top = 10.dp, bottom = GlassDockBottomClearance)
     ) {
         // Header
         item {
@@ -128,23 +128,22 @@ fun BodyWeightScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(
+                    GlassIconPill(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
                         onClick = onBack,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(SurfaceCard, RoundedCornerShape(10.dp))
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                    }
-                    Text(
-                        text = "Body weight & strength",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        size = 36.dp
                     )
+                    Column(modifier = Modifier.weight(1f)) {
+                        GlassEyebrow("BODY METRICS")
+                        Text(
+                            text = "Body Weight & Strength",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     SegChips(listOf("kg", "lb"), if (useLbs) 1 else 0) { onSetUseLbs(it == 1) }
                 }
                 Row(

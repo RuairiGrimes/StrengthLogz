@@ -573,33 +573,25 @@ fun SuggestWorkoutScreen(
     }
 
     Scaffold(
-        containerColor = BgDark,
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Surface(
-                color = SurfaceDark,
-                border = BorderStroke(0.8.dp, BorderDark),
-                modifier = Modifier.fillMaxWidth()
+            GlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 86.dp)
             ) {
-                Button(
+                GlassPrimaryButton(
+                    text = "Start ${selectedSplit.label} (${generatedExercises.size} Lifts)",
                     onClick = { onStartSuggestedWorkout(currentPlan) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentOrange,
-                        contentColor = Color(0xFF140D07)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .height(50.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Start ${selectedSplit.label} Session (${generatedExercises.size} Lifts)",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.5.sp
-                    )
-                }
+                    leadingIcon = Icons.Default.PlayArrow,
+                    height = 50.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     ) { innerPadding ->
@@ -607,14 +599,15 @@ fun SuggestWorkoutScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(BgDark),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                .background(Color.Transparent),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Clean Header with 7-Day Volume Sheet trigger & Shuffle
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModernScreenHeader(
+                        eyebrow = "SMART ENGINE",
                         title = "Suggest",
                         subtitle = "Recommended today: ${recommendedSplit.label}",
                         action = {
@@ -622,26 +615,16 @@ fun SuggestWorkoutScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(
-                                    onClick = { showVolumeSheet = true },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, BorderDark),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                    modifier = Modifier.height(36.dp)
-                                ) {
-                                    Text("7d volume", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                                }
+                                GlassUtilityPill(
+                                    text = "7d volume",
+                                    onClick = { showVolumeSheet = true }
+                                )
 
-                                IconButton(
-                                    onClick = { shuffleSeed++ },
-                                    modifier = Modifier
-                                        .background(SurfaceCard, RoundedCornerShape(10.dp))
-                                        .border(0.8.dp, BorderDark, RoundedCornerShape(10.dp))
-                                        .size(36.dp)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Shuffle", tint = AccentOrange, modifier = Modifier.size(18.dp))
-                                }
+                                GlassIconPill(
+                                    icon = Icons.Default.Refresh,
+                                    contentDescription = "Shuffle",
+                                    onClick = { shuffleSeed++ }
+                                )
                             }
                         }
                     )
@@ -673,38 +656,18 @@ fun SuggestWorkoutScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(SurfaceCard, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        WorkoutSplitType.entries.forEach { split ->
-                            val selected = selectedSplit == split
+                    GlassSegmentedSwitch(
+                        options = WorkoutSplitType.entries.map { split ->
                             val isRec = split == recommendedSplit
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (selected) AccentOrange else Color.Transparent)
-                                    .clickable {
-                                        selectedSplit = split
-                                        slotOffsets.clear()
-                                    }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isRec && !selected) "${split.label} •" else split.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (selected) Color(0xFF140D07) else TextPrimary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                            if (isRec && selectedSplit != split) "${split.label} •" else split.label
+                        },
+                        selectedIndex = WorkoutSplitType.entries.indexOf(selectedSplit).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            selectedSplit = WorkoutSplitType.entries[idx]
+                            slotOffsets.clear()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),

@@ -57,14 +57,15 @@ fun TrainingModePill(
     onClick: (() -> Unit)? = null
 ) {
     val color = trainingModeColor(mode)
+    val pillShape = RoundedCornerShape(999.dp)
     val baseMod = modifier
-        .clip(RoundedCornerShape(8.dp))
-        .background(color.copy(alpha = 0.14f))
-        .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+        .clip(pillShape)
+        .background(color.copy(alpha = 0.16f))
+        .border(1.dp, color.copy(alpha = 0.48f), pillShape)
     val clickableMod = if (onClick != null) baseMod.clickable(onClick = onClick) else baseMod
 
     Row(
-        modifier = clickableMod.padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 5.dp else 6.dp),
+        modifier = clickableMod.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 5.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -198,26 +199,25 @@ fun TrainingModePickerDialog(
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = SurfaceCard,
-            border = BorderStroke(1.dp, BorderDark)
+            shape = RoundedCornerShape(24.dp),
+            elevated = true,
+            contentPadding = 20.dp
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                GlassEyebrow("TRAINING PHASE")
                 Text(
                     text = "Select Training Phase",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
                 )
                 Text(
                     text = "All goals, volume targets, coaching cues, and summaries adapt immediately.",
-                    color = TextSecondary,
-                    fontSize = 12.sp
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
                 )
 
                 TrainingMode.entries.forEach { mode ->

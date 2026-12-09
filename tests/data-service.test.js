@@ -385,7 +385,7 @@ test('TrainingMode persists locally, syncs via Settings tab, adapts 14-day summa
     const cutSummary = ds.get14DaySummary({ referenceDate: '17-NOV-2026', trainingMode: 'CUT' });
     assert.strictEqual(cutSummary.trainingMode, 'CUT');
     assert.strictEqual(cutSummary.regressingCount, 0);
-    assert.strictEqual(cutSummary.retainedCount, 1);
+    assert.strictEqual(cutSummary.progressingCount, 1);
     assert.strictEqual(cutSummary.relPrsCount, 1);
     assert.ok(cutSummary.lifts[0].retentionPct >= 95);
     assert.strictEqual(cutSummary.lifts[0].isAllTimeRelPr, true);

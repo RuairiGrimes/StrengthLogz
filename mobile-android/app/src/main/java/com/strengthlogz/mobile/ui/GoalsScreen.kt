@@ -159,9 +159,9 @@ fun GoalsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(Color.Transparent),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = GlassDockBottomClearance),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Clean, uncluttered header with action buttons below title
         item(key = "goals_header") {
@@ -174,27 +174,23 @@ fun GoalsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(
+                    GlassIconPill(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
                         onClick = onBack,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(SurfaceCard, CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
+                        size = 36.dp
+                    )
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        GlassEyebrow("TARGET ROADMAP")
+                        Text(
+                            text = "Strength Goals",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Text(
-                        text = "Strength Goals",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
                     TrainingModePill(
                         mode = trainingMode,
                         compact = true,

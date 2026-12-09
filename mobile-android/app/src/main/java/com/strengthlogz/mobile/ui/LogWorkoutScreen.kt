@@ -14,10 +14,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -373,142 +375,89 @@ fun LogWorkoutScreen(
     }
 
     Scaffold(
-        containerColor = BgDark,
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Surface(
-                color = SurfaceDark,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-                tonalElevation = 8.dp,
-                border = BorderStroke(1.dp, BorderDark)
-            ) {
-                Row(
+            if (loggedExercises.isNotEmpty()) {
+                GlassCard(
+                    elevated = true,
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 86.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { showExercisePicker = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderDark)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Add Exercise",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                        GlassSecondaryButton(
+                            text = "Add Exercise",
+                            onClick = { showExercisePicker = true },
+                            leadingIcon = Icons.Default.Add,
+                            height = 50.dp,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                    Button(
-                        onClick = {
-                            if (loggedExercises.isNotEmpty()) {
-                                val nowMs = System.currentTimeMillis()
-                                val workoutId = "w-${nowMs.toString(36)}"
-                                val formattedDate = DateUtils.toDdMonYyyy(
-                                    workoutDate.trim().ifEmpty { DateUtils.todayDdMonYyyy() }
-                                )
-                                val newWorkout = Workout(
-                                    id = workoutId,
-                                    date = formattedDate,
-                                    title = workoutTitle.trim(),
-                                    notes = workoutNotes.trim()
-                                )
+                        GlassPrimaryButton(
+                            text = if (totalLoggedSets > 0) "Finish ($totalLoggedSets)" else "Finish Workout",
+                            onClick = {
+                                if (loggedExercises.isNotEmpty()) {
+                                    val nowMs = System.currentTimeMillis()
+                                    val workoutId = "w-${nowMs.toString(36)}"
+                                    val formattedDate = DateUtils.toDdMonYyyy(
+                                        workoutDate.trim().ifEmpty { DateUtils.todayDdMonYyyy() }
+                                    )
+                                    val newWorkout = Workout(
+                                        id = workoutId,
+                                        date = formattedDate,
+                                        title = workoutTitle.trim(),
+                                        notes = workoutNotes.trim()
+                                    )
 
-                                val setList = mutableListOf<WorkoutSet>()
-                                var globalIdx = 0
-                                loggedExercises.forEach { exLog ->
-                                    var setNum = 1
-                                    val exNote = exLog.notes.trim()
-                                    exLog.sets.forEach { s ->
-                                        val w = s.weight.trim().toDoubleOrNull()
-                                        val r = s.reps.trim().toIntOrNull()
-                                        if (w != null || r != null || s.notes.isNotBlank() || (setNum == 1 && exNote.isNotBlank())) {
-                                            val currentSetNo = setNum++
-                                            setList.add(
-                                                WorkoutSet(
-                                                    id = "s-${nowMs.toString(36)}-${globalIdx++}",
-                                                    workoutId = workoutId,
-                                                    date = newWorkout.date,
-                                                    exercise = exLog.exerciseName,
-                                                    setNo = currentSetNo,
-                                                    weight = w,
-                                                    reps = r,
-                                                    notes = if (currentSetNo == 1 && exNote.isNotBlank()) exNote else s.notes.trim()
+                                    val setList = mutableListOf<WorkoutSet>()
+                                    var globalIdx = 0
+                                    loggedExercises.forEach { exLog ->
+                                        var setNum = 1
+                                        val exNote = exLog.notes.trim()
+                                        exLog.sets.forEach { s ->
+                                            val w = s.weight.trim().toDoubleOrNull()
+                                            val r = s.reps.trim().toIntOrNull()
+                                            if (w != null || r != null || s.notes.isNotBlank() || (setNum == 1 && exNote.isNotBlank())) {
+                                                val currentSetNo = setNum++
+                                                setList.add(
+                                                    WorkoutSet(
+                                                        id = "s-${nowMs.toString(36)}-${globalIdx++}",
+                                                        workoutId = workoutId,
+                                                        date = newWorkout.date,
+                                                        exercise = exLog.exerciseName,
+                                                        setNo = currentSetNo,
+                                                        weight = w,
+                                                        reps = r,
+                                                        notes = if (currentSetNo == 1 && exNote.isNotBlank()) exNote else s.notes.trim()
+                                                    )
                                                 )
-                                            )
+                                            }
                                         }
                                     }
-                                }
 
-                                if (setList.isNotEmpty()) {
-                                    onSaveWorkout(newWorkout, setList)
-                                    onDiscardDraft()
-                                    loggedExercises.clear()
-                                    workoutTitle = ""
-                                    workoutNotes = ""
-                                    onNavigateHistory()
+                                    if (setList.isNotEmpty()) {
+                                        onSaveWorkout(newWorkout, setList)
+                                        onDiscardDraft()
+                                        loggedExercises.clear()
+                                        workoutTitle = ""
+                                        workoutNotes = ""
+                                        onNavigateHistory()
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .height(50.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentOrange,
-                            contentColor = Color(0xFF140D07),
-                            disabledContainerColor = SurfaceDark,
-                            disabledContentColor = TextSecondary
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = loggedExercises.isNotEmpty()
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "Finish Workout",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.5.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                            if (totalLoggedSets > 0) {
-                                Text(
-                                    text = "$totalLoggedSets sets • ${formatWeightValue(totalSessionTonnage)}kg",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF140D07).copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
+                            },
+                            leadingIcon = Icons.Default.Check,
+                            enabled = loggedExercises.isNotEmpty(),
+                            height = 50.dp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -519,6 +468,7 @@ fun LogWorkoutScreen(
 
         val headerBlock: @Composable () -> Unit = {
             ModernScreenHeader(
+                eyebrow = if (totalLoggedSets > 0) "${totalLoggedSets} SETS · ${formatWeightValue(totalSessionTonnage)} KG" else "ACTIVE SESSION",
                 title = "Log Workout",
                 badgeText = if (loggedExercises.isNotEmpty()) "${loggedExercises.size} lifts" else null,
                 action = {
@@ -759,110 +709,90 @@ fun LogWorkoutScreen(
             }
         }
         if (loggedExercises.isEmpty()) {
-            // READY STATE: header, session card and "Ready to Lift" card fill the whole screen (no gaps)
+            // READY STATE: scrollable hero layout with full dock clearance so text never clips
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = GlassDockBottomClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 headerBlock()
                 sessionBlock()
 
                 StrengthCard(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                    shape = RoundedCornerShape(22.dp),
+                    elevated = true,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                                .padding(top = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = AccentOrange.copy(alpha = 0.2f),
-                                modifier = Modifier.size(64.dp)
+                                color = AccentOrange.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, AccentOrange.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(58.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.FitnessCenter,
                                         contentDescription = null,
                                         tint = AccentOrange,
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(28.dp)
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "Ready to lift",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
+                                text = "Ready to Lift",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center
                             )
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "Choose a movement to begin logging sets",
-                                fontSize = 13.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(Modifier.height(20.dp))
-                            Button(
+                            Spacer(Modifier.height(18.dp))
+                            GlassPrimaryButton(
+                                text = "Add Lift",
                                 onClick = { showExercisePicker = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AccentOrange,
-                                    contentColor = Color(0xFF140D07)
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add lift", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
-                            }
+                                leadingIcon = Icons.Default.Add,
+                                height = 54.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             Spacer(Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(
+                                GlassSecondaryButton(
+                                    text = "Load Program",
                                     onClick = onNavigateProgram,
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, BorderDark),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp)
-                                ) {
-                                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = AccentPeach, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Load program", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(
+                                    leadingIcon = Icons.Default.CalendarMonth,
+                                    height = 50.dp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GlassSecondaryButton(
+                                    text = "Suggest",
                                     onClick = onNavigateSuggest,
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, BorderDark),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp)
-                                ) {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = GoldPR, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Suggest", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
+                                    leadingIcon = Icons.Default.AutoAwesome,
+                                    height = 50.dp,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
 
@@ -872,13 +802,10 @@ fun LogWorkoutScreen(
                                 ?: listOf("Bench Press", "Squat", "Deadlift", "Overhead Press", "Pull Ups", "Barbell Row")
                         }
                         Column(
-                            modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Quick Add Recent Exercises",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
+                            GlassEyebrow(
+                                text = "QUICK ADD RECENT",
                                 color = TextSecondary
                             )
                             recentLifts.take(6).chunked(2).forEach { pair ->
@@ -888,9 +815,9 @@ fun LogWorkoutScreen(
                                 ) {
                                     pair.forEach { liftName ->
                                         Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = BgDark,
-                                            border = BorderStroke(1.dp, BorderDark),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = GlassTokens.GlassSurfaceElevated.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.14f)),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(40.dp)
@@ -1706,13 +1633,8 @@ fun LogWorkoutScreen(
                                     singleLine = false,
                                     maxLines = 3,
                                     textStyle = TextStyle(fontSize = 12.5.sp, color = TextPrimary),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = AccentOrange,
-                                        unfocusedBorderColor = BorderDark,
-                                        focusedContainerColor = BgDark,
-                                        unfocusedContainerColor = BgDark
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
+                                    colors = glassTextFieldColors(),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.weight(1f)
                                 )
                                 Surface(

@@ -375,12 +375,13 @@ private fun ProgressDirectoryView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(Color.Transparent)
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         ModernScreenHeader(
+            eyebrow = "STRENGTH ANALYTICS",
             title = "Progress",
             subtitle = when (trainingMode) {
                 TrainingMode.BULK -> "Bulk view · Absolute strength & PR tracking"
@@ -395,59 +396,58 @@ private fun ProgressDirectoryView(
 
         Spacer(Modifier.height(10.dp))
 
-        // Balanced 3-button secondary action strip
+        // Balanced 3-pill secondary action strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = AccentOrange,
+                shape = RoundedCornerShape(999.dp),
+                color = GlassTokens.CtaFill,
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(38.dp)
                     .clickable { onNavigateGoals() }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.EmojiEvents,
                         contentDescription = "Goals",
-                        tint = Color(0xFF140D07),
+                        tint = GlassTokens.InkOnCta,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (goalByExerciseLower.isNotEmpty()) "Goals (${goalByExerciseLower.size})" else "Goals",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF140D07),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = GlassTokens.InkOnCta,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TabularStyle
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = SurfaceCard,
-                border = BorderStroke(1.dp, BorderDark),
+                shape = RoundedCornerShape(999.dp),
+                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.56f),
+                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(38.dp)
                     .clickable { onNavigateBodyWeight() }
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                     Text(
                         text = "Body weight",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextPrimary,
                         maxLines = 1,
                         softWrap = false,
@@ -457,19 +457,19 @@ private fun ProgressDirectoryView(
             }
 
             Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = SurfaceCard,
-                border = BorderStroke(1.dp, BorderDark),
+                shape = RoundedCornerShape(999.dp),
+                color = GlassTokens.GlassSurfaceFill.copy(alpha = 0.56f),
+                border = BorderStroke(1.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(38.dp)
                     .clickable { onOpenFourteenDaySummary() }
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                     Text(
                         text = "14d summary",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextPrimary,
                         maxLines = 1,
                         softWrap = false,
@@ -496,19 +496,19 @@ private fun ProgressDirectoryView(
             items(categories) { cat ->
                 val isSelected = selectedCategory == cat
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) AccentOrange else SurfaceCard,
-                    border = if (isSelected) null else BorderStroke(0.8.dp, BorderDark),
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSelected) GlassTokens.CtaFill else GlassTokens.GlassSurfaceFill.copy(alpha = 0.55f),
+                    border = if (isSelected) null else BorderStroke(0.9.dp, GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f)),
                     modifier = Modifier.clickable { selectedCategory = cat }
                 ) {
                     Text(
                         text = cat,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) Color(0xFF140D07) else TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) GlassTokens.InkOnCta else TextSecondary,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -518,8 +518,8 @@ private fun ProgressDirectoryView(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
         ) {
             items(filteredExercises, key = { it }) { exName ->
                 val cat = exerciseCategoryMap[exName.lowercase()] ?: "Other"
@@ -699,7 +699,7 @@ private fun ExerciseProgressDetailView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(Color.Transparent)
             .padding(horizontal = 16.dp)
     ) {
         Spacer(Modifier.height(10.dp))
@@ -913,7 +913,7 @@ private fun ExerciseProgressDetailView(
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
+                    contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
                 ) {
                     // Equal-height 3-Stat KPI Strip
                     item {
@@ -1105,7 +1105,7 @@ private fun ExerciseProgressDetailView(
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
+                    contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
                 ) {
                     itemsIndexed(reversedSessions, key = { _, s -> s.workoutId }) { revIdx, session ->
                         val chronologicalIdx = sessions.size - 1 - revIdx
@@ -1131,7 +1131,7 @@ private fun ExerciseProgressDetailView(
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
+                    contentPadding = PaddingValues(bottom = GlassDockBottomClearance)
                 ) {
                     if (prSessions.isEmpty()) {
                         item {
@@ -1247,12 +1247,12 @@ private fun InspectedPointBanner(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(BgDark)
+            .clip(RoundedCornerShape(14.dp))
+            .background(GlassTokens.GlassSurfaceElevated.copy(alpha = 0.56f))
             .border(
                 width = 1.dp,
-                color = if (isPr) GoldPR.copy(alpha = 0.55f) else BorderDark,
-                shape = RoundedCornerShape(10.dp)
+                color = if (isPr) GoldPR.copy(alpha = 0.60f) else GlassTokens.GlassHighlightBorder.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(14.dp)
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)

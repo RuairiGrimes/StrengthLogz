@@ -93,6 +93,7 @@ class DataService {
       try {
         meta = await this._syncMetadata(storeData, localData);
         this.lastError = null;
+        this.lastSyncAt = Date.now();
       } catch (err) {
         console.error('[sync] body weights / goals / programs', err);
         this.lastError = `Could not sync body weights, goals and programs: ${err.message}`;
@@ -205,6 +206,7 @@ class DataService {
         spreadsheetId: cfg.spreadsheetId || '',
         keyFile: cfg.keyFile || '',
         serviceEmail: cfg.keyFile ? this.serviceAccountEmail(cfg.keyFile) : null,
+        lastSyncAt: this.lastSyncAt || null,
         error: this.lastError,
       },
       workouts: this.cache.workouts,

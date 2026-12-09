@@ -173,56 +173,50 @@ fun ProgramScreen(
     }
 
     Scaffold(
-        containerColor = BgDark,
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (activeDay != null && activeExercises.isNotEmpty()) {
-                Surface(
-                    color = SurfaceDark,
+                GlassCard(
+                    elevated = true,
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding(),
-                    tonalElevation = 8.dp,
-                    border = BorderStroke(1.dp, BorderDark)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 86.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = activeDay.dayName,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${activeExercises.size} exercise${if (activeExercises.size == 1) "" else "s"} • ${activeExercises.sumOf { it.targetSets }} working sets",
-                                fontSize = 11.5.sp,
+                                text = "${activeExercises.size} exercise${if (activeExercises.size == 1) "" else "s"} • ${activeExercises.sumOf { it.targetSets }} sets",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Spacer(Modifier.width(12.dp))
 
-                        Button(
+                        GlassPrimaryButton(
+                            text = "Start Workout",
                             onClick = { loadDayIntoLogger(activeDay) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentOrange,
-                                contentColor = Color(0xFF140D07)
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Start Workout", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                        }
+                            leadingIcon = Icons.Default.PlayArrow,
+                            height = 46.dp
+                        )
                     }
                 }
             }
@@ -232,8 +226,13 @@ fun ProgramScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(BgDark),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                .background(Color.Transparent),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = if (activeDay != null && activeExercises.isNotEmpty()) 20.dp else GlassDockBottomClearance
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header: Program Switcher & Actions

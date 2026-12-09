@@ -129,12 +129,13 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(Color.Transparent)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ModernScreenHeader(
+            eyebrow = "PREFERENCES",
             title = "Options & Settings",
             subtitle = "Training phase, Google Sheet sync, body weight & catalog"
         )
@@ -421,15 +422,8 @@ fun SettingsScreen(
                                         .fillMaxWidth()
                                         .heightIn(min = 95.dp, max = 160.dp),
                                     maxLines = 6,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary,
-                                        focusedBorderColor = AccentOrange,
-                                        unfocusedBorderColor = BorderDark,
-                                        focusedContainerColor = SurfaceDark,
-                                        unfocusedContainerColor = SurfaceDark
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
+                                    colors = glassTextFieldColors(),
+                                    shape = RoundedCornerShape(14.dp)
                                 )
                             }
                         }
@@ -453,15 +447,16 @@ fun SettingsScreen(
                     },
                     enabled = !isSyncing && isReadyToSync,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentOrange,
-                        contentColor = Color(0xFF140D07),
-                        disabledContainerColor = SurfaceDark,
-                        disabledContentColor = TextSecondary
+                        containerColor = GlassTokens.CtaFill,
+                        contentColor = GlassTokens.InkOnCta,
+                        disabledContainerColor = GlassTokens.CtaFill.copy(alpha = 0.28f),
+                        disabledContentColor = GlassTokens.InkOnCta.copy(alpha = 0.50f)
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(50.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Sync,
@@ -719,7 +714,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(GlassDockBottomClearance))
     }
 }
 

@@ -168,6 +168,7 @@ function computeDeterministicScores({
   pushToPullRatio,
   upperSets,
   lowerSets,
+  dotsDelta = null,
   trainingMode = 'MAINGAIN',
 }) {
   const mode = TrainingMode.normalizeTrainingMode(trainingMode);
@@ -189,9 +190,10 @@ function computeDeterministicScores({
   let continuityAdj = 5;
   if (volumeDeltaPct !== null && volumeDeltaPct !== undefined) {
     if (mode === 'CUT') {
-      if (volumeDeltaPct >= -25 && volumeDeltaPct <= 25) continuityAdj = 8;
-      else if (volumeDeltaPct > 25) continuityAdj = 4;
-      else continuityAdj = -4;
+      if (volumeDeltaPct >= -30 && volumeDeltaPct <= 15) continuityAdj = 8;
+      else if (volumeDeltaPct > 15) continuityAdj = 4;
+      else if (volumeDeltaPct < -40) continuityAdj = -4;
+      else continuityAdj = 2;
     } else if (mode === 'BULK') {
       if (volumeDeltaPct >= 0 && volumeDeltaPct <= 25) continuityAdj = 10;
       else if (volumeDeltaPct >= -15 && volumeDeltaPct < 0) continuityAdj = 4;
@@ -215,16 +217,20 @@ function computeDeterministicScores({
       const effectivePositive = progressingCount + retainedCount + (0.5 * holdingCount);
       const retentionRatio = effectivePositive / lifts.length;
       const cutFloorAdj = clampedAvg >= -3.0 ? Math.max(0, clampedAvg) * 1.2 : (clampedAvg + 3.0) * 1.5;
+      const withRelDelta = lifts.filter((l) => l.relBwDelta !== null && l.relBwDelta !== undefined);
+      const avgRelDelta = withRelDelta.length ? withRelDelta.reduce((a, l) => a + l.relBwDelta, 0) / withRelDelta.length : 0;
+      const relDeltaBonus = Math.max(-6, Math.min(12, avgRelDelta * 120));
+      const dotsBonus = (dotsDelta !== null && dotsDelta !== undefined && dotsDelta > 0) ? 5 : 0;
       const relOrPrBonus = Math.min(18, (prsCount + relPrsCount) * 6);
-      strengthScore = Math.max(15, Math.min(100, Math.round(46 + (retentionRatio * 34) + cutFloorAdj + relOrPrBonus)));
+      strengthScore = Math.max(15, Math.min(100, Math.round(46 + (retentionRatio * 34) + cutFloorAdj + relDeltaBonus + dotsBonus + relOrPrBonus)));
     } else if (mode === 'BULK') {
       const netPositiveRatio = (progressingCount + 0.5 * (lifts.length - progressingCount - regressingCount)) / lifts.length;
       const prBonus = Math.min(20, prsCount * 7);
       strengthScore = Math.max(15, Math.min(100, Math.round(43 + (netPositiveRatio * 36) + (clampedAvg * 1.6) + prBonus)));
     } else {
       const netPositiveRatio = (progressingCount + 0.5 * (lifts.length - progressingCount - regressingCount)) / lifts.length;
-      const prBonus = Math.min(18, prsCount * 6);
-      strengthScore = Math.max(15, Math.min(100, Math.round(45 + (netPositiveRatio * 35) + (clampedAvg * 1.5) + prBonus)));
+      const prBonus = Math.min(18, (prsCount + relPrsCount) * 6);
+      strengthScore = Math.max(15, Math.min(100, Math.round(46 + (netPositiveRatio * 34) + (clampedAvg * 1.5) + prBonus)));
     }
   }
 
@@ -550,19 +556,46 @@ function build14DaySummary({
     const isAllTimeRelPr = hasBwData && bestRel14 > 0 && priorAllBestRel > 0 && bestRel14 > (priorAllBestRel + 0.004);
     const trendDelta = e1rmDeltaKg !== null ? e1rmDeltaKg : withinPeriodE1rmDeltaKg;
 
+    const relativeStrengthBw = bestRel14 > 0
+      ? bestRel14
+      : ((endBodyWeightKg && endBodyWeightKg > 0 && bestE1rm14 > 0) ? round2(bestE1rm14 / endBodyWeightKg) : null);
+    const relBwDelta = (relativeStrengthBw !== null && priorRelativeStrengthBw !== null)
+      ? round2(relativeStrengthBw - priorRelativeStrengthBw)
+      : null;
+
     if (isAllTimePr) prsCount++;
     if (isAllTimeRelPr) relPrsCount++;
 
-    if (trendDelta !== null && trendDelta > 0.5) {
-      progressingCount++;
-    } else if (trendDelta !== null && trendDelta < -0.5) {
-      if (mode === 'CUT' && (retentionPct === null || retentionPct >= TrainingMode.CUT_RETENTION_FLOOR_PCT)) {
-        retainedCount++;
+    if (mode === 'CUT') {
+      if ((trendDelta !== null && trendDelta > 0.5) || (relBwDelta !== null && relBwDelta > 0.01) || isAllTimeRelPr) {
+        progressingCount++;
+      } else if (trendDelta !== null && trendDelta < -0.5) {
+        if (retentionPct === null || retentionPct >= TrainingMode.CUT_RETENTION_FLOOR_PCT) {
+          retainedCount++;
+        } else {
+          regressingCount++;
+        }
       } else {
+        holdingCount++;
+      }
+    } else if (mode === 'MAINGAIN') {
+      if (trendDelta !== null && trendDelta > 0.5) {
+        progressingCount++;
+      } else if (e1rmDeltaPct !== null && e1rmDeltaPct < -1.5 && (relBwDelta === null || relBwDelta <= 0.01)) {
         regressingCount++;
+      } else if (e1rmDeltaPct === null && trendDelta !== null && trendDelta < -0.5) {
+        regressingCount++;
+      } else {
+        holdingCount++;
       }
     } else {
-      holdingCount++;
+      if (trendDelta !== null && trendDelta > 0.5) {
+        progressingCount++;
+      } else if (trendDelta !== null && trendDelta < -0.5) {
+        regressingCount++;
+      } else {
+        holdingCount++;
+      }
     }
 
     let bestSet14d = '-';
@@ -571,13 +604,6 @@ function build14DaySummary({
       const wPart = isBw ? (w === 0 ? 'BW' : `BW+${fmtNum(w)}kg`) : `${fmtNum(w)}kg`;
       bestSet14d = `${wPart} x ${bestSet.reps || 0}`;
     }
-
-    const relativeStrengthBw = bestRel14 > 0
-      ? bestRel14
-      : ((endBodyWeightKg && endBodyWeightKg > 0 && bestE1rm14 > 0) ? round2(bestE1rm14 / endBodyWeightKg) : null);
-    const relBwDelta = (relativeStrengthBw !== null && priorRelativeStrengthBw !== null)
-      ? round2(relativeStrengthBw - priorRelativeStrengthBw)
-      : null;
 
     return {
       exerciseName: exName,
@@ -634,15 +660,48 @@ function build14DaySummary({
   const goalStatuses = (goals || [])
     .filter((g) => g.enabled !== false)
     .map((g) => {
-      const exSets = sets.filter((s) => String(s.exercise || '').trim().toLowerCase() === String(g.exerciseName || '').trim().toLowerCase() && Number(s.reps || 0) > 0);
-      const bestE = exSets.length ? Math.max(0, ...exSets.map(e1rmForSet)) : 0;
+      const exKey = String(g.exerciseName || '').trim().toLowerCase();
+      const allExSets = sets.filter((s) => String(s.exercise || '').trim().toLowerCase() === exKey && Number(s.reps || 0) > 0);
+      const createdDay = g.createdDate ? isoToEpochDay(SyncMerge.isoKey(g.createdDate)) : 0;
+      const sinceCreated = createdDay > 0 ? allExSets.filter((s) => setDay(s) >= createdDay) : [];
+      let evalSets = sinceCreated;
+      if (!evalSets.length) {
+        const cutoff90 = endDay - 90;
+        const recent = allExSets.filter((s) => setDay(s) >= cutoff90);
+        const byW = new Map();
+        for (const s of recent) {
+          const wk = s.workoutId || setDateStr(s);
+          if (!byW.has(wk)) byW.set(wk, { d: setDay(s), list: [] });
+          byW.get(wk).list.push(s);
+        }
+        evalSets = [...byW.values()].sort((a, b) => b.d - a.d).slice(0, 4).flatMap((x) => x.list);
+      }
+      const bestFromSets = evalSets.length ? Math.max(0, ...evalSets.map(e1rmForSet)) : 0;
+      const bestE = Math.max(bestFromSets, Number(g.baselineE1rmKg || 0));
+      const isBwEx = resolveIsBw(g.exerciseName);
       const targetE = g.goalType === 'SETS_REPS'
-        ? computeEpley((resolveIsBw(g.exerciseName) ? currentBwForGoals + Number(g.targetWeightKg || 0) : Number(g.targetWeightKg || 0)), Number(g.targetReps || 8))
+        ? computeEpley((isBwEx ? currentBwForGoals + Number(g.targetWeightKg || 0) : Number(g.targetWeightKg || 0)), Number(g.targetReps || 8))
         : g.goalType === 'RELATIVE_BW'
           ? (Number(g.targetRelativeBw || 1.25) * currentBwForGoals)
           : Number(g.targetE1rmKg || 0);
-      const pct = targetE > 0 ? Math.max(0, Math.min(100, Math.round((bestE / targetE) * 100))) : 0;
-      const achieved = !!g.achievedDate || pct >= 100;
+      let achievedSetsReps = false;
+      if (g.goalType === 'SETS_REPS') {
+        const byW = new Map();
+        for (const s of (sinceCreated.length ? sinceCreated : evalSets)) {
+          const wk = s.workoutId || setDateStr(s);
+          if (!byW.has(wk)) byW.set(wk, []);
+          byW.get(wk).push(s);
+        }
+        const tSets = Number(g.targetSets || 3);
+        const tReps = Number(g.targetReps || 8);
+        const tWt = Number(g.targetWeightKg || 0);
+        for (const list of byW.values()) {
+          const hit = list.filter((s) => Number(s.weight || 0) >= tWt - 0.01 && Number(s.reps || 0) >= tReps).length;
+          if (hit >= tSets) { achievedSetsReps = true; break; }
+        }
+      }
+      const pct = achievedSetsReps ? 100 : (targetE > 0 ? Math.max(0, Math.min(100, Math.round((bestE / targetE) * 100))) : 0);
+      const achieved = !!g.achievedDate || achievedSetsReps || (g.goalType !== 'SETS_REPS' && pct >= 100);
       const targetSummary = g.goalType === 'SETS_REPS'
         ? `${g.targetSets || 3}x${g.targetReps || 8} @ ${fmtNum(g.targetWeightKg || 0)}kg`
         : g.goalType === 'RELATIVE_BW'
@@ -652,7 +711,7 @@ function build14DaySummary({
         exerciseName: g.exerciseName,
         targetSummary,
         progressPct: pct,
-        trainedIn14d: sets14ByEx.has(String(g.exerciseName || '').trim().toLowerCase()),
+        trainedIn14d: sets14ByEx.has(exKey),
         achieved,
       };
     });
@@ -674,6 +733,7 @@ function build14DaySummary({
     pushToPullRatio,
     upperSets,
     lowerSets,
+    dotsDelta,
     trainingMode: mode,
   });
 
@@ -765,6 +825,10 @@ function build14DaySummary({
 
     if (longestRestGapDays >= 5) {
       recommendations.push(`Longest training gap was ${longestRestGapDays} days; tighter session spacing will improve weekly stimulus.`);
+    }
+
+    if (bwPaceObj && !bwPaceObj.isOnTarget) {
+      recommendations.push(`Body weight pace (${bwPaceObj.status}): ${bwPaceObj.detail}`);
     }
 
     if (mode !== 'CUT' && volumeDeltaPct !== null && volumeDeltaPct > 30) {

@@ -119,10 +119,10 @@ function classifyBodyWeightPace(raw, weeklyRateKg) {
       return { status: 'Aggressive deficit — monitor recovery', isOnTarget: false, detail: 'Losing faster than -1.1 kg/wk; keep intensity high and consider trimming fatigue.' };
     }
     if (r < -0.85) {
-      return { status: 'Brisk deficit', isOnTarget: true, detail: 'Noticeable deficit (-0.85 to -1.10 kg/wk) — prioritize strength retention & sleep.' };
+      return { status: 'Brisk cut pace', isOnTarget: false, detail: 'Noticeable deficit (-0.85 to -1.10 kg/wk) — prioritize strength retention & sleep.' };
     }
-    if (r > 0.15) {
-      return { status: 'Weight trending up in Cut mode', isOnTarget: false, detail: 'Scale weight rose slightly over the window; check weekly average trend.' };
+    if (r > 0.30) {
+      return { status: 'Weight trending up in Cut mode', isOnTarget: false, detail: 'Scale weight rose over the window; check weekly average trend.' };
     }
     return { status: 'Mild cut / recomposition pace', isOnTarget: true, detail: 'Slow loss or holding weight — supportive for strength retention and relative ×BW.' };
   }
@@ -136,9 +136,15 @@ function classifyBodyWeightPace(raw, weeklyRateKg) {
 }
 
 function isExpectedCutDip(raw, currentVal, prevVal, currentRel = 0, prevRel = 0) {
-  if (normalizeTrainingMode(raw) !== 'CUT') return false;
+  const mode = normalizeTrainingMode(raw);
   if (!(prevVal > 0 && currentVal > 0 && currentVal < prevVal)) return false;
-  return currentVal >= prevVal * CUT_RETENTION_FLOOR_RATIO || (prevRel > 0 && currentRel >= prevRel - 0.01);
+  if (mode === 'CUT') {
+    return currentVal >= prevVal * CUT_RETENTION_FLOOR_RATIO || (prevRel > 0 && currentRel >= prevRel - 0.01);
+  }
+  if (mode === 'MAINGAIN') {
+    return currentVal >= prevVal * 0.985 || (prevRel > 0 && currentRel >= prevRel);
+  }
+  return false;
 }
 
 module.exports = {

@@ -67,25 +67,24 @@ fun WorkoutDetailScreen(
     }
 
     Scaffold(
-        containerColor = BgDark,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(
                             text = workout.title.ifBlank { "Workout session" },
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = DateUtils.formatDisplayWithDay(workout.date),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = AccentPeach,
-                            style = TabularStyle
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentPeach
                         )
                     }
                 },
@@ -103,12 +102,12 @@ fun WorkoutDetailScreen(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Delete Workout",
-                            tint = DecreaseRed.copy(alpha = 0.8f)
+                            tint = DecreaseRed.copy(alpha = 0.85f)
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceDark
+                    containerColor = GlassTokens.CanvasDeep.copy(alpha = 0.72f)
                 )
             )
         }
@@ -117,9 +116,10 @@ fun WorkoutDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp)
+            contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp)
         ) {
             if (workout.notes.isNotBlank()) {
                 item {
